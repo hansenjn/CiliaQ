@@ -33,6 +33,7 @@ import ij.gui.GenericDialog;
  * 
  * @author Jan Niklas Hansen and Sebastian Rassmann *
  */
+@SuppressWarnings("serial") // JFrame is Serializable, but this dialog is never saved or sent, so no serialVersionUID is needed
 public class OpenFilesDialog extends javax.swing.JFrame implements ActionListener {
 	LinkedList<File> filesToOpen = new LinkedList<File>();
 	boolean done = false, dirsaved = false;
@@ -42,7 +43,7 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 	JSeparator jSeparator2;
 	JPanel bgPanel;
 	JScrollPane jScrollPane1;
-	JList Liste1;
+	JList<String> Liste1;
 	JButton loadSingleFilesButton, loadByPatternButtom, removeFileButton, goButton;
 
 	public OpenFilesDialog() {
@@ -69,9 +70,9 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 			jScrollPane1.setPreferredSize(new java.awt.Dimension(prefXSize - 10, prefYSize - 60));
 			bgPanel.add(jScrollPane1);
 			{
-				Liste1 = new JList();
+				Liste1 = new JList<String>();
 				jScrollPane1.setViewportView(Liste1);
-				Liste1.setModel(new DefaultComboBoxModel(new String[] { "" }));
+				Liste1.setModel(new DefaultComboBoxModel<String>(new String[] { "" }));
 			}
 			{
 				JPanel spacer = new JPanel();
@@ -267,7 +268,6 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 		return s;
 	}
 
-	@SuppressWarnings("unchecked")
 	public void updateDisplay() {
 		String resultsString[] = new String[filesToOpen.size()];
 		for (int i = 0; i < filesToOpen.size(); i++) {

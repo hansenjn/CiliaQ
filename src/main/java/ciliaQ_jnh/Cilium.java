@@ -38,8 +38,6 @@ import ciliaQ_skeleton_analysis.SkeletonResult;
 import ciliaQ_skeletonize3D.Skeletonize3D_;
 import ij.IJ;
 import ij.ImagePlus;
-import ij.WindowManager;
-import ij.gui.WaitForUserDialog;
 import ij.measure.Calibration;
 
 class Cilium{
@@ -482,9 +480,7 @@ class Cilium{
 			height = yMax - yMin + 1 + 4 + (int) Math.round(gXY*5.0),
 			slices = zMax - zMin + 1 + 2 + (int) Math.round(gZ*5.0);
 		
-		//generate a binary image to calculate skeleton parameters
-		//TODO include intensity? currently neglected
-		
+		//generate a binary image to calculate skeleton parameters		
 		ImagePlus particleImp;		
 		if(zMax - zMin == 0) {
 			particleImp = IJ.createImage("Particle image", "8-bit", width, height, 1, 1, 1);
@@ -494,38 +490,19 @@ class Cilium{
 						(int)Math.round(points [i][1] / calibration) - yMin + 2 + (int) Math.round(gXY*2.5),
 						0,
 						255.0);
-			}			
-				
-//			particleImp.show();
-//			new WaitForUserDialog("Test 1!").show();
+			}
 			
 			//Upscale image for higher precision
 			{
-//				particleImp.show();
-//				new WaitForUserDialog("Test").show();
-//				particleImp.hide();
-				
 				ScalerJNH scaler = new ScalerJNH();
 				particleImp = scaler.getScaled(particleImp, 3.0, 3.0, 1.0);
 				setUpscaledCalibration(particleImp, true);	// New in v0.2.2: also for images without calibration (Issue #15)
-				
-//				particleImp.show();
-//				new WaitForUserDialog("Test").show();
-//				particleImp.hide();
 			}
-			
-//			particleImp.show();
-//			new WaitForUserDialog("Pre Gauss!").show();
-//			particleImp.hide();
-			
+						
 			//Gaussfilter
-				if(!(gXY == 0)){
-					particleImp.getProcessor().blurGaussian(3.0*gXY);
-//					particleImp.show();
-//					new WaitForUserDialog("Post Gauss!").show();
-//					particleImp.hide();
-				}							
-			// Gaussfilter
+			if(!(gXY == 0)){
+				particleImp.getProcessor().blurGaussian(3.0*gXY);
+			}
 		}else{
 			particleImp = IJ.createImage("Particle image", "8-bit", width, height, 1, slices, 1);
 			particleImp.setCalibration(cal);
@@ -535,48 +512,25 @@ class Cilium{
 						(int)Math.round(points [i][2] / voxelDepth) - zMin + 1 + (int) Math.round(gZ*2.5),
 						255.0);
 			}
-						
-//			particleImp.show();
-//			new WaitForUserDialog("Test 1!").show();
-			
+
 			//Upscale image for higher precision
 			{
-//				particleImp.show();
-//				new WaitForUserDialog("Test").show();
-//				particleImp.hide();
-				
 				ScalerJNH scaler = new ScalerJNH();
 				particleImp = scaler.getScaled(particleImp, 3.0, 3.0, 3.0);
 				setUpscaledCalibration(particleImp, false);	// New in v0.2.2: also for images without calibration (Issue #15)
-				
-//				particleImp.show();
-//				new WaitForUserDialog("Test").show();
-//				particleImp.hide();
 			}
 			
-//			particleImp.show();
-//			new WaitForUserDialog("Pre Gauss!").show();
-//			particleImp.hide();
-			
 			//Gaussfilter
-				if(!(gXY == 0 && gZ == 0)){
-					DecimalFormat gaussformat = new DecimalFormat("#0.0");
-					gaussformat.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
-					IJ.run(particleImp, "Gaussian Blur 3D...", "x=" + gaussformat.format(3*gXY) + " y=" + gaussformat.format(3*gXY) + " z=" + gaussformat.format(3*gZ));
-//					particleImp.show();
-//					new WaitForUserDialog("Post Gauss!").show();
-//					particleImp.hide();
-				}							
-			// Gaussfilter
+			if(!(gXY == 0 && gZ == 0)){
+				DecimalFormat gaussformat = new DecimalFormat("#0.0");
+				gaussformat.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
+				IJ.run(particleImp, "Gaussian Blur 3D...", "x=" + gaussformat.format(3*gXY) + " y=" + gaussformat.format(3*gXY) + " z=" + gaussformat.format(3*gZ));
+			}
 		}
 			
 		Skeletonize3D_ skelProc = new Skeletonize3D_();
 		skelProc.setup("", particleImp);
 		skelProc.run(particleImp.getProcessor());
-//		
-//		particleImp.show();
-//		new WaitForUserDialog("Test 3!").show();
-//		particleImp.hide();
 		
 		AnalyzeSkeleton_ skel = new AnalyzeSkeleton_();
 		skel.calculateShortestPath = true;
@@ -830,9 +784,10 @@ class Cilium{
 			for(int ix = (int) Math.round((pointX - radius)/ calibration); ix <= (int) Math.round((pointX + radius)/ calibration); ix++){
 				for(int iy = (int) Math.round((pointY - radius)/ calibration); iy <= (int) Math.round((pointY + radius)/ calibration); iy++){
 					if(getDistance(new SklPoint(ix*calibration,iy*calibration,iz*voxelDepth), new SklPoint(pointX,pointY,pointZ)) <= radius){
-						if(ix >= 0 && ix < imp.getWidth() && iy >= 0 && iy < imp.getHeight() 
-								&& imp.getStackIndex(channel, iz+1, t+1) >= 0 
-								&& imp.getStackIndex(channel, iz+1, t+1) < imp.getStackSize()){
+						// v0.2.2: z checked against the stack (before: getStackIndex moved a plane outside the stack to the first or last plane)
+						if(ix >= 0 && ix < imp.getWidth() 
+								&& iy >= 0 && iy < imp.getHeight() 
+								&& iz >= 0 && iz < imp.getNSlices()){
 							intensity += imp.getStack().getVoxel(ix,iy,imp.getStackIndex(channel, iz+1, t+1)-1);
 							ct++;
 						}							
@@ -869,9 +824,10 @@ class Cilium{
 				for(int iy = (int) Math.round((pointY - outerRadius)/ calibration); iy <= (int) Math.round((pointY + outerRadius)/ calibration); iy++){
 						if(getDistance(new SklPoint(ix*calibration,iy*calibration,iz*voxelDepth), new SklPoint(pointX,pointY,pointZ)) >= innerRadius){
 							if(getDistance(new SklPoint(ix*calibration,iy*calibration,iz*voxelDepth), new SklPoint(pointX,pointY,pointZ)) <= outerRadius){
-								if(ix >= 0 && ix < imp.getWidth() && iy >= 0 && iy < imp.getHeight() 
-										&& imp.getStackIndex(channel, iz+1, t+1) >= 0 
-										&& imp.getStackIndex(channel, iz+1, t+1) < imp.getStackSize()){
+								// v0.2.2: z checked against the stack (before: getStackIndex moved a plane outside the stack to the first or last plane)
+								if(ix >= 0 && ix < imp.getWidth()
+										&& iy >= 0 && iy < imp.getHeight() 
+										&& iz >= 0 && iz < imp.getNSlices()){
 								intensity += imp.getStack().getVoxel(ix,iy,imp.getStackIndex(channel, iz+1, t+1)-1);
 								ct++;
 							}

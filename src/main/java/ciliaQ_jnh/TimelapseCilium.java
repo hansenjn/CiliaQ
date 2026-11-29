@@ -99,8 +99,12 @@ class TimelapseCilium{
 	double bbIntensityRadius1C2Avg = 0.0, bbIntensityRadius1C3Avg = 0.0;
 	double bbIntensityRadius2C2Avg = 0.0, bbIntensityRadius2C3Avg = 0.0;
 	
-	public boolean sklAvailableInAllFrames = true;		
+	public boolean sklAvailableInAllFrames = true;
 
+	/**	New in v0.2.2: the frames each average rests on (computeBBParameters): with a cilium (volume, intensities),
+	 *	with a cilium skeleton (skeleton values), with a basal body (basal-body values). */
+	public int framesWithCilium = 0, framesWithSkeleton = 0, framesWithBB = 0;
+	
 	/**	New in v0.2.2: the gap for the skeleton bridges of the per-frame cilia (Cilium.bridgeSkeletonPieces). */
 	double skeletonBridgeGap = 0.0;
 	
@@ -150,7 +154,7 @@ class TimelapseCilium{
 						channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, skeletonBridgeGap));
 			}
 			
-			accumulateAveragesFromCilia(skeletonize);	// NEW (all accumulation + division moved here)
+			accumulateAveragesFromCilia();
 					
 			kineticList.clear();
 			kineticList = null;
@@ -183,17 +187,17 @@ class TimelapseCilium{
 		
 		cilia = perFrameCilia;
 		
-		accumulateAveragesFromCilia(skeletonize);
+		accumulateAveragesFromCilia();
 	}
 	
 	/**
-	 * Accumulates and averages all per-frame parameters from the already-built
-	 * per-frame cilia list. Shared by both the CellPoint constructor and the
-	 * per-frame-Cilium (linear-assignment tracking) constructor.
+	 * Accumulates and averages the per-frame parameters of the cilium from the already-built
+	 * per-frame cilia list, over the frames with a cilium. Shared by both the CellPoint constructor and the
+	 * per-frame-Cilium constructor. The skeleton and basal-body values are averaged in computeBBParameters.
+	 * 
 	 * New in v0.2.2
-	 * @param skeletonize: inherited settings from CiliaQMain
 	 */
-	private void accumulateAveragesFromCilia(boolean skeletonize) {
+	private void accumulateAveragesFromCilia() {
 		int counter = 0;
 		for(int cil = 0; cil < cilia.size(); cil++){
 			if(cilia.get(cil).xMax>xMax)	xMax = cilia.get(cil).xMax;
@@ -206,13 +210,12 @@ class TimelapseCilium{
 			/*
 			 * Skip frames that hold no cilium.
 			 *
-			 * In linear-assignment mode a track can contain -- or consist entirely of -- BB-only
-			 * Cilium objects, whose maximumSpan is the sentinel -1.0 and whose volume is 0. Without
-			 * this guard those sentinels are averaged into the cilium statistics.
+			 * An object can contain or consist entirely of frames with the basal body only
+			 * (linear assignment, classic connection with basal bodies), whose maximumSpan is the sentinel -1.0
+			 * and whose volume is 0. Without this guard those sentinels are averaged into the cilium statistics.
 			 *
 			 * `counter++` sits at the end of the loop, so it is incremented only for frames
 			 * that actually have a cilium to make the averages below correct.
-			 * The sklAvailableInAllFrames update is likewise now inside the guard.
 			 */
 			if(!cilia.get(cil).ciliumAvailable){
 				continue;
@@ -256,22 +259,7 @@ class TimelapseCilium{
 			minC3IntensityAvg += cilia.get(cil).minC3Intensity;
 			averageC3IntensityAvg += cilia.get(cil).averageC3Intensity;
 			SDC3IntensityAvg += cilia.get(cil).SDC3Intensity;
-			
-			if(skeletonize){
-				foundSklAvg += (double)cilia.get(cil).foundSkl;
-				branchesAvg += (double)cilia.get(cil).branches;
-				treeLengthAvg += cilia.get(cil).treeLength;
-				largestShortestPathOfLargestAvg += cilia.get(cil).largestShortestPathOfLargest;
-				orientationVectorAvg [0] += cilia.get(cil).orientationVector[0];
-				orientationVectorAvg [1] += cilia.get(cil).orientationVector[1];
-				orientationVectorAvg [2] += cilia.get(cil).orientationVector[2];
-				bendingIndexAvg += cilia.get(cil).bendingIndex;
-			}			
-			
-			if(!cilia.get(cil).sklAvailable){
-				sklAvailableInAllFrames = false;
-			}
-			
+						
 			counter++;
 		}	
 
@@ -322,18 +310,7 @@ class TimelapseCilium{
 		maxTenPercentC3IntensityAvg /= (double) counter;
 		minC3IntensityAvg /= (double) counter;
 		averageC3IntensityAvg /= (double) counter;
-		SDC3IntensityAvg /= (double) counter;
-		
-		if(skeletonize){
-			foundSklAvg /= (double) counter;
-			branchesAvg /= (double) counter;
-			treeLengthAvg /= (double) counter;
-			largestShortestPathOfLargestAvg /= (double) counter;
-			orientationVectorAvg [0] /= (double) counter;
-			orientationVectorAvg [1] /= (double) counter;
-			orientationVectorAvg [2] /= (double) counter;
-			bendingIndexAvg  /= (double) counter;
-		}		
+		SDC3IntensityAvg /= (double) counter;	
 	}
 
 	/**
@@ -370,12 +347,18 @@ class TimelapseCilium{
 		ciliumAvailable = false;
 	}
 	
+	
+	/**
+	 * Averages the skeleton and basal-body values over time, each over the frames that hold it: the skeleton
+	 * values over the frames with a cilium skeleton (a frame with the basal body only has a one-point skeleton
+	 * at the basal body, which is not a cilium: it is skipped), the basal-body values over the frames with a
+	 * basal body. Run for every object once its frames are complete.
+	 */
 	public void computeBBParameters() {
-		int counter = 0, bbCounter = 0;
-		int ciliumFrames = 0;	// # of found skeletons is averaged over every frame that holds the cilium
+		int ciliumAndSkeletonFrameCounter = 0,
+			bbFrameCounter = 0, 
+			ciliumFrameCounter = 0;
 		sklAvailableInAllFrames = true;
-		
-		boolean skeletonize = false;
 		
 		foundSklAvg = 0.0;
 		branchesAvg = 0.0;
@@ -405,59 +388,61 @@ class TimelapseCilium{
 				bbIntensityRadius1C3Avg += cilia.get(cil).bbIntensityRadius1C3;
 				bbIntensityRadius2C2Avg += cilia.get(cil).bbIntensityRadius2C2;
 				bbIntensityRadius2C3Avg += cilia.get(cil).bbIntensityRadius2C3;
-				bbCounter ++;
+				bbFrameCounter ++;
 			}			
 
-			if(!cilia.get(cil).sklAvailable){
-				sklAvailableInAllFrames = false;
-			} else if(!skeletonize) {
-				skeletonize = true;
-			}
-			
 			if(cilia.get(cil).ciliumAvailable){
 				// every frame of the cilium, also one whose skeleton falls into several trees: the quality parameter
 				// shows such frames (the other skeleton values come from the frames with one skeleton, below)
 				foundSklAvg += (double)cilia.get(cil).foundSkl;
-				ciliumFrames ++;
-			}
-			if(cilia.get(cil).sklAvailable){
-				branchesAvg += (double)cilia.get(cil).branches;
-				treeLengthAvg += cilia.get(cil).treeLength;
-				largestShortestPathOfLargestAvg += cilia.get(cil).largestShortestPathOfLargest;
-				orientationVectorAvg [0] += cilia.get(cil).orientationVector[0];
-				orientationVectorAvg [1] += cilia.get(cil).orientationVector[1];
-				orientationVectorAvg [2] += cilia.get(cil).orientationVector[2];
-				bendingIndexAvg += cilia.get(cil).bendingIndex;
-				counter ++;
+				ciliumFrameCounter ++;
+				
+				if(cilia.get(cil).sklAvailable){
+					branchesAvg += (double)cilia.get(cil).branches;
+					treeLengthAvg += cilia.get(cil).treeLength;
+					largestShortestPathOfLargestAvg += cilia.get(cil).largestShortestPathOfLargest;
+					orientationVectorAvg [0] += cilia.get(cil).orientationVector[0];
+					orientationVectorAvg [1] += cilia.get(cil).orientationVector[1];
+					orientationVectorAvg [2] += cilia.get(cil).orientationVector[2];
+					bendingIndexAvg += cilia.get(cil).bendingIndex;
+					ciliumAndSkeletonFrameCounter ++;
+				}else{
+					sklAvailableInAllFrames = false;
+				}
 			}
 		}	
 
-		if(bbCounter>0) {
-			bbXAvg /= (double) bbCounter;
-			bbYAvg /= (double) bbCounter;
-			bbZAvg /= (double) bbCounter;
-			bbCenterIntensityC2Avg /= (double) bbCounter;
-			bbCenterIntensityC3Avg /= (double) bbCounter;
-			bbIntensityRadius1C2Avg /= (double) bbCounter;
-			bbIntensityRadius1C3Avg /= (double) bbCounter;
-			bbIntensityRadius2C2Avg /= (double) bbCounter;
-			bbIntensityRadius2C3Avg /= (double) bbCounter;
+		if(bbFrameCounter>0) {
+			bbXAvg /= (double) bbFrameCounter;
+			bbYAvg /= (double) bbFrameCounter;
+			bbZAvg /= (double) bbFrameCounter;
+			bbCenterIntensityC2Avg /= (double) bbFrameCounter;
+			bbCenterIntensityC3Avg /= (double) bbFrameCounter;
+			bbIntensityRadius1C2Avg /= (double) bbFrameCounter;
+			bbIntensityRadius1C3Avg /= (double) bbFrameCounter;
+			bbIntensityRadius2C2Avg /= (double) bbFrameCounter;
+			bbIntensityRadius2C3Avg /= (double) bbFrameCounter;
 		}			
 
-		if(ciliumFrames > 0) {
-			// an object without a cilium frame keeps 0, as its other skeleton values
-			foundSklAvg /= (double) ciliumFrames;
+		if(ciliumFrameCounter > 0) {
+			foundSklAvg /= (double) ciliumFrameCounter;
+		}else{
+			// basal bodies only: no frame with a cilium
+			sklAvailableInAllFrames = false;
 		}
-		if(skeletonize){
-			branchesAvg /= (double) counter;
-			treeLengthAvg /= (double) counter;
-			largestShortestPathOfLargestAvg /= (double) counter;
-			orientationVectorAvg [0] /= (double) counter;
-			orientationVectorAvg [1] /= (double) counter;
-			orientationVectorAvg [2] /= (double) counter;
-			bendingIndexAvg  /= (double) counter;
+		framesWithCilium = ciliumFrameCounter;
+		framesWithSkeleton = ciliumAndSkeletonFrameCounter;
+		framesWithBB = bbFrameCounter;
+		if(ciliumAndSkeletonFrameCounter > 0){
+			branchesAvg /= (double) ciliumAndSkeletonFrameCounter;
+			treeLengthAvg /= (double) ciliumAndSkeletonFrameCounter;
+			largestShortestPathOfLargestAvg /= (double) ciliumAndSkeletonFrameCounter;
+			orientationVectorAvg [0] /= (double) ciliumAndSkeletonFrameCounter;
+			orientationVectorAvg [1] /= (double) ciliumAndSkeletonFrameCounter;
+			orientationVectorAvg [2] /= (double) ciliumAndSkeletonFrameCounter;
+			bendingIndexAvg  /= (double) ciliumAndSkeletonFrameCounter;
 		}
-		bbAvailable = bbCounter > 0;	// only true with a basal body in at least one frame
+		bbAvailable = bbFrameCounter > 0;	// only true with a basal body in at least one frame
 	}
 
 	/**

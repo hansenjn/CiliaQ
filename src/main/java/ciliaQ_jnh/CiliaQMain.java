@@ -69,16 +69,23 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	"OUTPUT:\n"
 			+	" - The notifications of each image in <name>_CQ_log.txt\n"
 			+	" - Empty cells instead of NaN or Infinity\n"
+			+	" - Time-lapse averages over frames with a value and reports frame counts for cilium, skeleton, BB\n"
 			+	"FIXED:\n"
 			+	" - Time-lapse 3D overview is saved as TIFF\n"
 			+	" - Basal bodies: z position with voxel depth, minimum size applied, columns shown in every mode\n"
 			+	" - Kinetics output: hang and crash with objects that are basal bodies only\n"
-			+	" - Images without calibration: skeleton lengths 3x too long, first point misplaced (GitHub issue #15)\n"
+			+	" - Uncalibrated images: skeleton lengths 3x too long, first point misplaced (GitHub issue #15)\n"
 			+	" - 'of total #' in _CQ.txt also without segmented basal bodies\n"
 			+	" - '# excluded' no longer includes cilia removed by the basal-body filter (own count)\n"
 			+	" - Time-lapse: 'Minimum size (A/B)' was applied to the first frame only\n"
 			+	" - Basal-body columns without skeleton results; 3D overviews of 32-bit images; crashes\n"
+			+	" - Intensity thresholds too low (0 if half the voxels are 0): 'compared to BG' values change\n"
+			+	" - Basal body intensities: the first or last plane was read again for each plane outside the image\n"
+			+	"   (2D images with an unsegmented basal-body channel: the base end of a cilium can change)\n"
+			+	" - Skeleton results with segmented basal bodies: no skeleton values under empty column headers\n"
 			+ "\n"
+			+ "Do not pool intensity thresholds, 'compared to BG' and basal body intensities with v0.2.1 or older.\n"
+			+ "In 2D images with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
 			+ "As before: do not mix skeleton results (e.g. length) with versions before v0.1.7.";
 
 
@@ -191,6 +198,10 @@ public class CiliaQMain implements PlugIn, Measurements {
 	/**	New in v0.2.2: the macro had no max-frame-gap= (written before v0.2.2),
 	 *	so the frame gap is 0, as then. */
 	boolean frameGapKeyMissing = false;
+	
+	/**	New in v0.2.2: set when a max frame gap was given that is not a whole number of 0 or more (acceptedFrameGap);
+	 *	shown at the start of each time-lapse analysis. */
+	String frameGapNote = null;
 	
 	/**	New in v0.2.2: the macro keys that were missing (or empty) and got their default, key -> default, in reading
 	 *	order (readSettingsFromMacroString; named for each image, see the task loop in run()). */
@@ -595,6 +606,18 @@ public void run(String arg) {
 			} else {
 				calibration = pixelWidth;
 				calibrationDimension = "" + unit;
+				if(!(pixelDepth > 0) || Double.isInfinite(pixelDepth)){
+					// e.g. "spacing=NaN" in the ImageJ header of a 2D image: with a depth that is not a number, no skeleton
+					// got a length and the z centres and volumes were not a number
+					progress.notifyMessage("Task " + (task + 1) + "/" + tasks + ": the voxel depth in the metadata is "
+							+ (Double.isNaN(pixelDepth) ? "not a number" : dformat6.format(pixelDepth))
+							+ " - used 1 " + unit + " (ImageJ's default) as voxel depth"
+							+ (imp.getNSlices() > 1 ? ". Set the voxel depth in Image > Properties: lengths, distances and volumes in z depend on it!"
+									: " (a single plane: only the volumes depend on it)."),
+							ProgressReporter.NOTIFICATION);
+					pixelDepth = 1.0;
+					imp.getCalibration().pixelDepth = pixelDepth;
+				}
 				voxelDepth = pixelDepth;
 				if (pixelWidth != pixelHeight) {
 					progress.notifyMessage("Task " + (task + 1) + "/" + tasks
@@ -648,7 +671,7 @@ public void run(String arg) {
 			boolean measureBasalLocal = measureBasal;
 			if(measureBasalLocal && basalStainC>imp.getNChannels()){
 				measureBasalLocal = false;
-				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": basal channel does not exist - skiped basal channel-based processing!", ProgressReporter.NOTIFICATION);
+				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": basal channel does not exist - skipped basal channel-based processing!", ProgressReporter.NOTIFICATION);
 			}
 			
 		//size-filter images
@@ -893,7 +916,7 @@ private void readSettingsFromMacroString(String macroOptions, boolean logDetecti
 	if(logDetection) IJ.log("detected max-tracking-distance: " + maxTrackingDistance);
 
 	frameGapKeyMissing = macroValue(o, "max-frame-gap") == null;
-	maxFrameGap = frameGapKeyMissing ? 0 : (int) macroDouble(o, "max-frame-gap", 0, logDetection);	// New in v0.2.2: missing = 0 (macros before v0.2.2)
+	maxFrameGap = frameGapKeyMissing ? 0 : acceptedFrameGap(macroDouble(o, "max-frame-gap", 0, logDetection));	// New in v0.2.2: missing = 0 (macros before v0.2.2); other values: acceptedFrameGap
 	if(logDetection) IJ.log("detected max-frame-gap: " + maxFrameGap + (frameGapKeyMissing ? " (key missing: 0, as before v0.2.2)" : ""));
 
 	showGUIs = macroFlag(o, "showgui");
@@ -2348,7 +2371,7 @@ private void appendNotesLine(OutputTextFile tp, String filePrefix){
  *		- one line per note, oldest first: "ERROR<tab>message" or "WARNING<tab>message", as in CiliaQ Preparator;
  *		- the usual footer.
  *
- *	@param filePrefix	<dir><name>_CQ[_<date>] (logPrefix, S8); the file is filePrefix + "_log.txt"
+ *	@param filePrefix	<dir><name>_CQ[_<date>]; the file is filePrefix + "_log.txt"
  *	@param imageName	the image's file name, for the header line
  */
 private void writeImageLog(String filePrefix, String imageName){
@@ -3179,7 +3202,7 @@ ArrayList<ArrayList<Uncalibrated3DPoint>> getBBObjectsTimelapse (ImagePlus imp, 
 //	boolean touchesXY, touchesZ;
 	ArrayList<PartPoint> preliminaryParticle;
 	
-	searchBBs: for(int t = 0; t < imp.getNFrames(); t++){
+	for(int t = 0; t < imp.getNFrames(); t++){
 		floodNodes = new int[nrOfPoints[t]][4];
 		
 		for(int z = 0; z < imp.getNSlices(); z++){
@@ -4108,7 +4131,9 @@ private double [] getIntensityThresholds(ImagePlus imp, ArrayList<ArrayList<Cell
 					//get nr of values included in top 10%
 					noOfValues = (int)(counter[i]*0.1);
 					if(noOfValues>0){
-						Arrays.sort(intensities.get(i));
+						// v0.2.2: sort the filled cells only; sorted as a whole, the empty cells (Double.MIN_VALUE) came first, so
+						// the top 10 % read below sat lower by the number of empty cells (threshold too low, 0 with many voxels at 0)
+						Arrays.sort(intensities.get(i), 0, counter[i]);
 						for(int j = 0; j < noOfValues; j++){
 							allIntensities[allCounter] = intensities.get(i)[counter[i]-1-j];
 							allCounter++;
@@ -4220,7 +4245,6 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 			//Detect basal bodies
 			ArrayList<ArrayList<Uncalibrated3DPoint>> bbTemp = getBBObjectsTimelapse(imp, basalStainC, increaseRangeBB);
 			if(bbTemp.size()!=1) {
-				//TODO Evtl remove warning
 				IJ.error("PROBLEM: Multiple time points for basal bodies derived from single-timepoint image!");
 			}
 			ArrayList<Uncalibrated3DPoint> bbParticles = bbTemp.get(0);
@@ -4285,7 +4309,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 			
 
 			//Now assign BBs to cilia
-			int nrOfCiliaWithoutBBs = 0;
+//			int nrOfCiliaWithoutBBs = 0;
 			boolean bbUsed [] = new boolean [bbParticles.size()];
 			Arrays.fill(bbUsed,false);
 			for(int cil = 0; cil < cilia.size(); cil++){
@@ -4295,7 +4319,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 							channelReconstruction, progress);
 					bbUsed[bbForCilium[cil]] = true;
 				}else {
-					nrOfCiliaWithoutBBs ++;
+//					nrOfCiliaWithoutBBs ++;
 				}
 			}
 
@@ -4471,7 +4495,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	
 
 	double maximumArcLength = 0.0;
-	int nrOfProfileCols = 0;
+//	int nrOfProfileCols = 0;
 	if(measureC2local || measureC3local){
 		for(int i = 0; i < cilia.size(); i++){
 			if(cilia.get(i).excluded){
@@ -4481,7 +4505,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 				maximumArcLength = cilia.get(i).arcLength[cilia.get(i).arcLength.length-1];
 			}
 		}
-		nrOfProfileCols = (int) Math.round(maximumArcLength / calibration) + 1;
+//		nrOfProfileCols = (int) Math.round(maximumArcLength / calibration) + 1;
 	}
 	
 	// SAVING
@@ -4502,7 +4526,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 			+ "	Starting date:	" + FullDateFormatter.format(startDate));
 			tp.append("");
 			
-			tp.append("Results image:	" + filePrefix.substring(dir.length()) + "_C" + dformat0.format(i+1) + ".tif");
+			tp.append("Results image:	" + new File(subfolderPrefix).getName() + "_C" + dformat0.format(i+1) + ".tif");	// v0.2.2: the name it is saved under
 			tp.append("	channel 1 (cyan):	" + "reconstructed cilium");
 			tp.append("	channel 2 (white):	" + "cell skeleton");
 			tp.append("	channel 3 (green):	" + "intensity A");
@@ -4607,35 +4631,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center B intensity";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within 1 "+calibrationDimension+" to basal body";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity 1-2 "+calibrationDimension+" to basal body";
-	
-	//From v0.2.0 we do no longer print the profiles in the main file, facilitating analysis
-	//Profiles can instead be loaded and plotted programmatically from another file
-	//TODO think about output separately
-//	if(skeletonize){
-//		//profiles
-//		if(measureC2local){
-//			appendTxt += "	" + "Profile A (arc length step: " + dformat6.format(calibration) + ")";
-//			for(int i = 0; i < nrOfProfileCols-1; i++){
-//				appendTxt += "	";
-//			}
-//			appendTxt += "	" + "Profile A (normalized to reconstruction channel) (arc length step: " + dformat6.format(calibration) + ")";
-//			for(int i = 0; i < nrOfProfileCols-1; i++){
-//				appendTxt += "	";
-//			}
-//		}
-//			
-//		if(measureC3local){
-//			appendTxt += "	" + "Profile B (arc length step: " + dformat6.format(calibration) + ")";
-//			for(int i = 0; i < nrOfProfileCols-1; i++){
-//				appendTxt += "	";
-//			}
-//			appendTxt += "	" + "Profile B (normalized to reconstruction channel) (arc length step: " + dformat6.format(calibration) + ")";
-//			for(int i = 0; i < nrOfProfileCols-1; i++){
-//				appendTxt += "	";
-//			}
-//		}				
-//	}
-						
+							
 	tw1.append(""+appendTxt);
 	
 	double [] coloc, iProfileC2, iProfileC3;
@@ -4684,17 +4680,17 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(measureC3local && cilia.get(i).ciliumAvailable){appendTxt += fmt6(cilia.get(i).SDC3Intensity);}
 		
 		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable) appendTxt += dformat0.format(cilia.get(i).foundSkl);
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat0.format(cilia.get(i).branches);}
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).treeLength);}
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).largestShortestPathOfLargest);}
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[0]);}
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[1]);}
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[2]);}
-		appendTxt += "	"; if(cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += fmt6(cilia.get(i).bendingIndex);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat0.format(cilia.get(i).branches);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).treeLength);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).largestShortestPathOfLargest);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[0]);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[1]);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[2]);}
+		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += fmt6(cilia.get(i).bendingIndex);}
 		
 		appendTxt += "	"; if(measureC2local && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
 		appendTxt += "	"; if(measureC3local && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
-		appendTxt += "	"; if(measureBasalLocal && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
+		appendTxt += "	"; if(measureBasalLocal && !segmentedBB && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
 				
 		//profiles
 		if(skeletonize){
@@ -4770,12 +4766,14 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	}
 	
 	//save one row results file
-	if(!tw2.saveAndFinish(filePrefix + "s.txt")) {
+	if(tw2.isEmpty()) {	// v0.2.2: an empty file is a note, a failed write an error
 		progress.notifyMessage("Did not save file " + (filePrefix + "s.txt because empty"), ProgressReporter.NOTIFICATION);
+	}else if(!tw2.saveAndFinish(filePrefix + "s.txt")) {
+		progress.notifyMessage("IO ERROR when saving file " + (filePrefix + "s.txt"), ProgressReporter.ERROR);
 	}
 	
 	//save profile text file
-	saveSkeletonPoints(cilia, dir, name, filePrefix + "l.txt", currentDate);
+	saveSkeletonPoints(cilia, dir, name, filePrefix + "l.txt", currentDate, measureC2local, measureC3local);
 	
 	//save RP image
 	progress.updateBarText("saving images...");
@@ -4817,6 +4815,21 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 }
 
 /**
+ * New in v0.2.2: the max frame gap as read from the dialog, a macro or a settings file. The gap counts frames, so it
+ * must be a whole number of 0 or more: another value is rounded (a negative one becomes 0), and frameGapNote says so.
+ * @param value the value as read
+ * @return the frame gap used
+ */
+private int acceptedFrameGap(double value){
+	int gap = (int) Math.max(0, Math.round(value));
+	if(gap != value){
+		frameGapNote = "Max frame gap " + value + " is not an accepted value (a whole number of frames, 0 or more):"
+				+ " rounded, resulting in " + gap + ".";
+	}
+	return gap;
+}
+
+/**
  * Workflow for TIMELAPSE analysis
  * */
 private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2local, boolean measureC3local, boolean measureBasalLocal, 
@@ -4825,6 +4838,9 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	if(frameGapKeyMissing){
 		progress.notifyMessage("Frame gap 0: the macro has no max-frame-gap= (written before v0.2.2, when the classic"
 				+ " connection had no frame gap; 0 reproduces it). (File " + name + ", Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
+	}
+	if(frameGapNote != null){	// New in v0.2.2
+		progress.notifyMessage(frameGapNote + " (File " + name + ", Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
 	}
 
 	ArrayList<TimelapseCilium> timelapseCilia = new ArrayList<TimelapseCilium>();
@@ -4999,7 +5015,7 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	boolean touchesXY, touchesZ;
 	int [] sliceCounter = new int [imp.getNSlices()];
 	
-	// Exclude cilia if touching borders TODO IMPROVE
+	// Exclude cilia if touching borders
 	for(int i = 0; i < timelapseCilia.size(); i++){
 		if(timelapseCilia.get(i).excluded) {
 			if(timelapseCilia.get(i).ciliumAvailable) {
@@ -5204,6 +5220,11 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center B intensity (time-averaged)";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within 1 "+calibrationDimension+" to basal body (time-averaged)";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity 1-2 "+calibrationDimension+" to basal body (time-averaged)";
+	
+	// New in v0.2.2: the frames each average rests on, last so that the columns before keep their positions
+	appendTxt += "	" + "# frames with cilium";
+	appendTxt += "	"; if(skeletonize) appendTxt += "# frames with skeleton";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "# frames with basal body";
 
 	tw1.append(""+appendTxt);
 				
@@ -5252,19 +5273,19 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(measureC3local && timelapseCilia.get(i).ciliumAvailable){appendTxt += dformat6.format(timelapseCilia.get(i).averageC3IntensityAvg);}
 		appendTxt += "	"; if(measureC3local && timelapseCilia.get(i).ciliumAvailable){appendTxt += fmt6(timelapseCilia.get(i).SDC3IntensityAvg);}
 		
-		appendTxt += "	"; if(skeletonize) appendTxt += dformat6.format(timelapseCilia.get(i).foundSklAvg);
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += "yes";}else if(skeletonize){appendTxt += "no";}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += dformat6.format(timelapseCilia.get(i).branchesAvg);}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += dformat6.format(timelapseCilia.get(i).treeLengthAvg);}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += dformat6.format(timelapseCilia.get(i).largestShortestPathOfLargestAvg);}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += dformat6.format(timelapseCilia.get(i).orientationVectorAvg[0]);}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += dformat6.format(timelapseCilia.get(i).orientationVectorAvg[1]);}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += dformat6.format(timelapseCilia.get(i).orientationVectorAvg[2]);}
-		appendTxt += "	"; if(timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += fmt6(timelapseCilia.get(i).bendingIndexAvg);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).ciliumAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).foundSklAvg);
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).sklAvailableInAllFrames){appendTxt += "yes";}else if(skeletonize){appendTxt += "no";}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += dformat6.format(timelapseCilia.get(i).branchesAvg);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += dformat6.format(timelapseCilia.get(i).treeLengthAvg);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += dformat6.format(timelapseCilia.get(i).largestShortestPathOfLargestAvg);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += dformat6.format(timelapseCilia.get(i).orientationVectorAvg[0]);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += dformat6.format(timelapseCilia.get(i).orientationVectorAvg[1]);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += dformat6.format(timelapseCilia.get(i).orientationVectorAvg[2]);}
+		appendTxt += "	"; if(skeletonize && timelapseCilia.get(i).framesWithSkeleton > 0){appendTxt += fmt6(timelapseCilia.get(i).bendingIndexAvg);}
 		
 		appendTxt += "	"; if(measureC2local){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
 		appendTxt += "	"; if(measureC3local){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
-		appendTxt += "	"; if(measureBasalLocal){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
+		appendTxt += "	"; if(measureBasalLocal && !segmentedBB){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
 
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbXAvg * calibration);
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbYAvg * calibration);
@@ -5276,6 +5297,11 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbCenterIntensityC3Avg);
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbIntensityRadius1C3Avg);
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbIntensityRadius2C3Avg);
+		
+		// New in v0.2.2: the frames each average rests on
+		appendTxt += "	" + dformat0.format(timelapseCilia.get(i).framesWithCilium);
+		appendTxt += "	"; if(skeletonize) appendTxt += dformat0.format(timelapseCilia.get(i).framesWithSkeleton);
+		appendTxt += "	"; if(segmentedBB) appendTxt += dformat0.format(timelapseCilia.get(i).framesWithBB);
 	
 					
 		tw1.append(""+appendTxt);
@@ -5299,13 +5325,15 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	}
 	
 	//save one row results file
-	if(!tw2.saveAndFinish(filePrefix + "s.txt")) {
+	if(tw2.isEmpty()) {	// v0.2.2: as single images (every object excluded); a failed write stays an error
+		progress.notifyMessage("Did not save file " + (filePrefix + "s.txt because empty"), ProgressReporter.NOTIFICATION);
+	}else if(!tw2.saveAndFinish(filePrefix + "s.txt")) {
 		progress.notifyMessage("IO ERROR when saving file " + (filePrefix + "s.txt"), ProgressReporter.ERROR);
 	}
 	//Save Textfile--------------------------------------
 	
 	//save profile text file
-	saveTimelapseSkeletonPoints(timelapseCilia, dir, name, filePrefix + "l.txt", currentDate);
+	saveTimelapseSkeletonPoints(timelapseCilia, dir, name, filePrefix + "l.txt", currentDate, measureC2local, measureC3local);
 	
 	//Output images		
 	IJ.saveAsTiff(imp, filePrefix + "_RP");
@@ -5316,6 +5344,7 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		for(int i = 0; i < timelapseCilia.size(); i++){
 			progress.updateBarText("Saving cilium-specific images (" + i + "/" + timelapseCilia.size() + " done)");
 			if(timelapseCilia.get(i).excluded) continue;
+			if(!timelapseCilia.get(i).ciliumAvailable) continue;	// v0.2.2: no image for an object of basal bodies only (as single images)
 			
 			//save channel information
 			OutputTextFile tp = new OutputTextFile ("");
@@ -5325,7 +5354,7 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 			+ "	Starting date:	" + FullDateFormatter.format(startDate));
 			tp.append("");
 			
-			tp.append("Results image:	" + filePrefix.substring(dir.length()) + "_C" + dformat0.format(i+1) + ".tif");
+			tp.append("Results image:	" + new File(subfolderPrefix).getName() + "_C" + dformat0.format(i+1) + ".tif");	// v0.2.2: the name it is saved under
 			tp.append("	channel 1 (cyan):	" + "reconstructed cilium");
 			tp.append("	channel 2 (white):	" + "cell skeleton");
 			tp.append("	channel 3 (green):	" + "intensity A");
@@ -5356,10 +5385,14 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	}
 	
 	if(saveSingleCilia3DImages){
+		ImagePlus impTemp;
 		for(int i = 0; i < timelapseCilia.size(); i++){
+			if(!timelapseCilia.get(i).ciliumAvailable) continue;	// v0.2.2: as single images: none for basal bodies only, closed after saving
 			progress.updateBarText("Producing 3D images of individual cilia (" + i + "/" + timelapseCilia.size() + " done)");
-			saveImageAs3D(subfolderPrefix + "_C" + (i+1), timelapseCilia.get(i).getCiliumImp(intensityThresholds, channelC2, channelC3, progress),
-					false, true, false);
+			impTemp = timelapseCilia.get(i).getCiliumImp(intensityThresholds, channelC2, channelC3, progress);
+			saveImageAs3D(subfolderPrefix + "_C" + (i+1), impTemp, false, true, false);
+			impTemp.changes = false;
+			impTemp.close();
 		}
 	}
 	if(selectedTaskVariant.equals(taskVariant[1])) {
@@ -5561,18 +5594,18 @@ public void saveIndividualCiliumKinetics(TimelapseCilium cilium, String ciliumID
 		appendTxt += "	"; if(measureC3local && cilium.cilia.get(i).ciliumAvailable){appendTxt += fmt6(cilium.cilia.get(i).SDC3Intensity);}
 		
 		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable) appendTxt += dformat0.format(cilium.cilia.get(i).foundSkl);
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += "yes";}else if(skeletonize){appendTxt += "no";}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += dformat0.format(cilium.cilia.get(i).branches);}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).treeLength);}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).largestShortestPathOfLargest);}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[0]);}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[1]);}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[2]);}
-		appendTxt += "	"; if(cilium.cilia.get(i).sklAvailable){appendTxt += fmt6(cilium.cilia.get(i).bendingIndex);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += "yes";}else if(skeletonize){appendTxt += "no";}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat0.format(cilium.cilia.get(i).branches);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).treeLength);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).largestShortestPathOfLargest);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[0]);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[1]);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[2]);}
+		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += fmt6(cilium.cilia.get(i).bendingIndex);}
 		
 		appendTxt += "	"; if(measureC2local && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
 		appendTxt += "	"; if(measureC3local && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
-		appendTxt += "	"; if(measureBasalLocal && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
+		appendTxt += "	"; if(measureBasalLocal && !segmentedBB && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
 		
 		//profiles
 		if(skeletonize){
@@ -6449,7 +6482,9 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gd.setInsets(0,0,0);	gd.addChoice("Link cilia across time by", timelapseTrackingOptions, timelapseTrackingSelection);
 			gd.setInsets(0,0,0);	gd.addMessage("Classic: set max frame gap; "
 					+ "By linear assignment: set max tracking distance + max frame gap; "
-					+ "By label ID: max frame gap for BBs only.", InstructionsFont);
+					+ "By label ID: max frame gap for BBs only."
+					+ "\nBy label ID needs labels kept across frames (e.g. from a tracking tool), not from CiliaQ Preparator"
+					+ " (numbered anew per frame).", InstructionsFont);
 			gd.setInsets(0,0,0);	gd.addNumericField("-> Max tracking distance [calibrated unit]: ", maxTrackingDistance, 2);
 			gd.setInsets(0,0,0);	gd.addNumericField("-> Max frame gap [frames]: ", maxFrameGap, 0);
 			
@@ -6498,7 +6533,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			// Time-lapse
 			timelapseTrackingSelection = gd.getNextChoice();
 			maxTrackingDistance = (double) gd.getNextNumber();
-			maxFrameGap = (int) gd.getNextNumber();
+			maxFrameGap = acceptedFrameGap(gd.getNextNumber());	// v0.2.2: a whole number of 0 or more
 			
 			// Label ID tracking without label mode would treat the binary mask value as one single ID,
 			// so all cilia of a frame would be linked to each other
@@ -6511,13 +6546,6 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			
 		}
 		if(bbCSelection.equals(bbCOptions[2])) {
-			// READ what had been applied last time CiliaQ was used. TODO Need to rethink whether this would be useful...
-//			minBBSize = Prefs.getInt("ciliaQ.minBBSize", minBBSize);
-//			increaseRangeBB = Prefs.getBoolean("ciliaQ.increaseRangeBB", increaseRangeBB);
-//			bbAssignmentSelection = Prefs.getString("ciliaQ.bbAssignmentSelection", bbAssignmentSelection);
-//			maxDistanceBBCiliumEnd = Prefs.getDouble("ciliaQ.maxDistanceBBCiliumEnd", maxDistanceBBCiliumEnd);
-//			bbCiliaFilterSelection = Prefs.getString("ciliaQ.bbCiliaFilterSelection", bbCiliaFilterSelection);
-			
 			GenericDialog gdB = new GenericDialog(PLUGINNAME + " on " + System.getProperty("os.name") + " - BB detection");
 	
 			gdB.addHelp(BB_HELP_URL);
@@ -6535,7 +6563,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gdB.setInsets(0,0,0);	gdB.addCheckbox("BB channel contains labels (one value per object)", labelModeBB);
 	
 			gdB.setInsets(5,0,0);	gdB.addChoice("Assign", bbAssignmentOptions, bbAssignmentSelection);
-			gdB.setInsets(5,0,0);	gdB.addNumericField("Max allowed BB-center-to-cilium-skeleton-end distance (calibrated units): ", maxDistanceBBCiliumEnd, 2);
+			gdB.setInsets(5,0,0);	gdB.addNumericField("Max allowed BB-center-to-cilium-skeleton distance (calibrated units): ", maxDistanceBBCiliumEnd, 2);
 			gdB.setInsets(5,0,0);	gdB.addChoice("Remove", bbCiliaFilterOptions, bbCiliaFilterSelection);
 			
 			gdB.showDialog();
@@ -6550,14 +6578,6 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			bbCiliaFilterSelection = gdB.getNextChoice();
 			
 			if (gdB.wasCanceled()) return false;
-			
-			// SAVE what had been applied this time in CiliaQ. TODO Need to rethink whether this would be useful...
-//			Prefs.set("ciliaQ.minBBSize", minBBSize);
-//			Prefs.set("ciliaQ.increaseRangeBB", increaseRangeBB);
-//			Prefs.set("ciliaQ.bbAssignmentSelection", bbAssignmentSelection);
-//			Prefs.set("ciliaQ.maxDistanceBBCiliumEnd", maxDistanceBBCiliumEnd);
-//			Prefs.set("ciliaQ.bbCiliaFilterSelection", bbCiliaFilterSelection);
-//			Prefs.savePreferences();
 		}
 		
 		return true;
@@ -6614,7 +6634,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 		if(!labelModeCilia && isMarkedLabelChannel(imp, cReconstruction)){
 			progress.notifyMessage("Channel " + cReconstruction + " is marked as a label image by CiliaQ Preparator (one value per"
 					+ " object), but label mode is off for the cilia: touching cilia merge into one object and the label values"
-					+ " are read as intensities. If that is not intended, turn on 'Reconstruction channel contains labels'"
+					+ " are read as intensities. If that is not intended, check 'Contains labels' under Cilia"
 					+ " (macro: label-mode-cilia)." + where, ProgressReporter.NOTIFICATION);
 		}
 		if(!labelModeBB && cBasalStain > 0 && isMarkedLabelChannel(imp, cBasalStain)){
@@ -6634,6 +6654,16 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					+ " splits the basal bodies. Turn label mode off unless the channel holds labels." + where,
 					ProgressReporter.NOTIFICATION);
 		}		
+		/*	CiliaQ Preparator numbers its labels anew in every frame (ridge detection, expansion from seeds), so linking
+		 *	by label ID would link unrelated cilia that share a number. Only a warning: labels kept across frames, e.g.
+		 *	from a tracking tool, carry no such mark. */
+		if(labelModeCilia && imp.getNFrames() > 1 && timelapseTrackingSelection.equals(timelapseTrackingOptions[2])
+				&& isMarkedLabelChannel(imp, cReconstruction)){
+			progress.notifyMessage("Channel " + cReconstruction + " is a label image of CiliaQ Preparator, which numbers its labels"
+					+ " anew in every frame, but the cilia are linked across time '" + timelapseTrackingOptions[2] + "':"
+					+ " unrelated cilia with the same label number are linked. Use the classic connection or linear assignment"
+					+ " instead if using label images from CiliaQ Preparator (macro: tl-tracking=)." + where, ProgressReporter.NOTIFICATION);
+		}
 		if(!chosenIsSegm && segmChannel != -1){
 			progress.notifyMessage("Channel " + cReconstruction + " is not labeled as segmented channel"
 					+ " - did you mean channel " + segmChannel + "? The input image likely came from CiliaQ"
@@ -6787,7 +6817,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	 * @param nObjects		the cilia of the image
 	 * @param nSingleValued	those whose voxels all hold the same value in the reconstruction channel
 	 * @param where			" (File ..., Dir: ...)", appended to the line
-	 * @param progress		the progress reporter (as the field of the same name; the parameter is kept from A7)
+	 * @param progress		the progress reporter (as the field of the same name)
 	 */
 	void noteSingleValuedObjects(int nObjects, int nSingleValued, String where, ProgressReporter progress){
 		if(labelModeCilia){
@@ -7225,7 +7255,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 							// layout: \tTime-lapse cilia connection\t<sel>\tmax tracking distance [unit]\t<dist>\tmax frame gap [frames]\t<gap>
 							ts = line.substring(line.lastIndexOf("	")+1);					// gap value
 							if(ts.contains(",") && !ts.contains(".")) ts = ts.replace(",", ".");
-							maxFrameGap = Integer.parseInt(ts);
+							maxFrameGap = acceptedFrameGap(Double.parseDouble(ts));
 							
 							ts = line.substring(0,line.lastIndexOf("	"));					// drop gap value
 							ts = ts.substring(0,ts.lastIndexOf("	"));						// drop "max frame gap [frames]" label
@@ -7325,7 +7355,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				//read and process variables--------------------------------------------------				
 				timelapseTrackingSelection = gd.getNextChoice();
 				maxTrackingDistance = (double) gd.getNextNumber();
-				maxFrameGap = (int) gd.getNextNumber();					
+				maxFrameGap = acceptedFrameGap(gd.getNextNumber());					
 				//read and process variables--------------------------------------------------
 				
 				if (gd.wasCanceled()) {
@@ -7361,7 +7391,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	}
 
 	/**
-	 * Per-frame BB-to-cilium assignment (Option X). Runs the same Hungarian
+	 * Per-frame BB-to-cilium assignment. Runs the same Hungarian
 	 * assignment used in the classic 4D block, but on a single frame's cilia list.
 	 * Returns the boolean[] of which BBs were used. New in v0.2.2
 	 */
@@ -7488,7 +7518,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				
 				boolean[] bbUsed = assignBBsForFrame(perFrameCilia.get(t), bbParticles.get(t), imp, measureC2local, measureC3local);
 				
-				// turn unused BBs into BB-only Cilium objects and add them so they get tracked too (answer #3)
+				// turn unused BBs into BB-only Cilium objects and add them so they get tracked too
 				for(int bb = 0; bb < bbParticles.get(t).size(); bb++){
 					if(bbUsed[bb]) continue;
 					perFrameCilia.get(t).add(new Cilium(bbParticles.get(t).get(bb), t, imp,
@@ -7611,8 +7641,10 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	
 	/**
 	 * Saves a list of all Skeletonpoints of all cilia with XYZT coordinates
+	 * v0.2.2: measureC2local, measureC3local: channel A or B exists in this image (otherwise its cells stay empty)
 	 * */
-	private void saveSkeletonPoints(ArrayList<Cilium> cilia, String dir, String name, String path, Date date) {
+	private void saveSkeletonPoints(ArrayList<Cilium> cilia, String dir, String name, String path, Date date,
+			boolean measureC2local, boolean measureC3local) {
 		// create file
 		OutputTextFile tp =new OutputTextFile("");
 		
@@ -7649,7 +7681,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					continue;
 				}
 				
-				if(!cilia.get(cil).sklAvailable) {
+				if(!skeletonize || !cilia.get(cil).ciliumAvailable || !cilia.get(cil).sklAvailable) {
+					// v0.2.2: not without skeletonization, not for a basal body without cilium
 					continue;
 				}
 				
@@ -7687,13 +7720,13 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					addStr += "	";
 					if(!Double.isNaN(curvatures[p])) addStr += dformat6.format(curvatures [p]);	//Curvature
 					addStr += "	";
-					if(measureC2) addStr += fmt6(cilia.get(cil).profileC2[p]);	//Intensity A
+					if(measureC2local) addStr += fmt6(cilia.get(cil).profileC2[p]);	//Intensity A
 					addStr += "	";
-					if(measureC3) addStr += fmt6(cilia.get(cil).profileC3[p]);	//Intensity B
+					if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3[p]);	//Intensity B
 					addStr += "	";
-					if(measureC2) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
+					if(measureC2local) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
 					addStr += "	";
-					if(measureC3) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
+					if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
 					tp.append(addStr);
 				}
 			}
@@ -7709,8 +7742,10 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	 * Saves a list of all Skeletonpoints of all cilia with XYZT coordinates
 	 * Included from version v0.1.4 on
 	 * Outputs additional parameters: tangent angle, arc length, curvature
+	 * v0.2.2: measureC2local, measureC3local: channel A or B exists in this image (otherwise its cells stay empty)
 	 * */
-	private void saveTimelapseSkeletonPoints(ArrayList<TimelapseCilium> tlCilia, String dir, String name, String path, Date date) {
+	private void saveTimelapseSkeletonPoints(ArrayList<TimelapseCilium> tlCilia, String dir, String name, String path, Date date,
+			boolean measureC2local, boolean measureC3local) {
 		// create file
 		OutputTextFile tp =new OutputTextFile("");
 		
@@ -7753,7 +7788,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				cilia = tlCilia.get(tlc).cilia;
 				
 				for(int cil = 0; cil < cilia.size(); cil++) {
-					if(!cilia.get(cil).sklAvailable) {
+					if(!skeletonize || !cilia.get(cil).ciliumAvailable || !cilia.get(cil).sklAvailable) {
+						// v0.2.2: not without skeletonization, not for a frame with the basal body only
 						continue;
 					}
 					points = cilia.get(cil).getSkeletonPointsForOriginalImage();
@@ -7788,13 +7824,13 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 						addStr += "	";
 						if(!Double.isNaN(curvatures[p])) addStr += dformat6.format(curvatures [p]);	//Curvature
 						addStr += "	";
-						if(measureC2) addStr += fmt6(cilia.get(cil).profileC2[p]);	//Intensity A
+						if(measureC2local) addStr += fmt6(cilia.get(cil).profileC2[p]);	//Intensity A
 						addStr += "	";
-						if(measureC3) addStr += fmt6(cilia.get(cil).profileC3[p]);	//Intensity B
+						if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3[p]);	//Intensity B
 						addStr += "	";
-						if(measureC2) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
+						if(measureC2local) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
 						addStr += "	";
-						if(measureC3) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
+						if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
 						tp.append(addStr);
 						
 					}

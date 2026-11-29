@@ -45,6 +45,11 @@ class OutputTextFile {
 	public void append(String text) {
 		output.append(text).append("\n");
 	}
+
+	/** New in v0.2.2: true while nothing was appended (finish() then writes nothing and returns false) */
+	public boolean isEmpty() {
+		return output.length() == 0;
+	}
 	
 	public boolean finish() {
 		if(output.length() == 0) return false;

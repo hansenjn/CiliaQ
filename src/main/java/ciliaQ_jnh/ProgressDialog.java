@@ -44,6 +44,7 @@ import javax.swing.SwingConstants;
 
 import ij.IJ;
 
+@SuppressWarnings("serial") // JFrame is Serializable, but this dialog is never saved or sent, so no serialVersionUID is needed
 public class ProgressDialog extends javax.swing.JFrame implements ActionListener, ProgressReporter{
 	// From V0.2.2 on: use LinkedLists instead of arrays for better performance
 	private LinkedList<String> dataLeft = new LinkedList<>(),

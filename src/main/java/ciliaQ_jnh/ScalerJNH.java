@@ -203,7 +203,7 @@ public class ScalerJNH{
 
 	private ImagePlus scale(ImageProcessor ip, Overlay overlay) {
 		if (newWindow) {
-			Rectangle r = ip.getRoi();
+//			Rectangle r = ip.getRoi();
 			ImagePlus imp2 = imp.createImagePlus();
 			imp2.setProcessor(title, ip.resize(newWidth, newHeight, averageWhenDownsizing));
 			Calibration cal = imp2.getCalibration();
