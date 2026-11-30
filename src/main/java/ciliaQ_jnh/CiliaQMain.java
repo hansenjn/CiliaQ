@@ -83,6 +83,7 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	" - Basal body intensities: the first or last plane was read again for each plane outside the image\n"
 			+	"   (2D images with an unsegmented basal-body channel: the base end of a cilium can change)\n"
 			+	" - Skeleton results with segmented basal bodies: no skeleton values under empty column headers\n"
+			+	" - Point files (_CQl.txt) of long skeletons took hours to compute; now fast, with the same values\n"
 			+ "\n"
 			+ "Do not pool intensity thresholds, 'compared to BG' and basal body intensities with v0.2.1 or older.\n"
 			+ "In 2D images with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
@@ -7847,36 +7848,32 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	/**
 	 * For a list of @param points (double array with first dimension point ID and second dimensions X(0), Y(1), or Z(2) coordinate
 	 * @return the tangent vectors.
-	 * Included from version v0.1.4 on.
+	 * Included from version v0.1.4 on. Each tangent runs from the first point whose arc-length distance to this point is at
+	 * most refDistance to the last such point (see getArclengthWindows).
 	 * */
 	double [][] getTangents (double [][] points) {
 		double tangents [][] = new double [points.length][3];
-		double p1 [] = new double [3];
-		double p2 [] = new double [3];
+		double p1 [], p2 [];
+		int up [] = getArclengthWindows(points);
+		int lo = 0;	// the first point from which point p lies within refDistance; it never moves back as p grows
 		
 		for(int p = 0; p < points.length; p++) {
 			p1 = points[p];
 			p2 = points[p];
 			
-			searchUpstream: for(int vu = points.length-1; vu >= p; vu--){
-				if(getArclengthDistance(points,p,vu) <= refDistance){
-					p2 = points [vu];
-//					progress.notifyMessage("boundary: " + getArclengthDistance(points,p,vu) , ProgressReporter.LOG);
-					break searchUpstream;
-				}else {
-//					progress.notifyMessage("not in boundary", ProgressReporter.ERROR);
-				}
+			// upstream: the last point within refDistance of p
+			if(up [p] >= p){
+				p2 = points [up [p]];
 			}
 			
-			searchDownstream: for(int vd = 0; vd <= p; vd++){
-				if(getArclengthDistance(points,vd,p) <= refDistance){
-//					progress.notifyMessage("boundary: " + getArclengthDistance(points,p,vd) , ProgressReporter.LOG);
-					p1 = points [vd];
-					break searchDownstream;
-				}else {
-//					progress.notifyMessage("not in boundary", ProgressReporter.ERROR);
-				}
+			// downstream: the first point within refDistance of p
+			while(lo <= p && up [lo] < p){
+				lo++;
 			}
+			if(lo <= p){
+				p1 = points [lo];
+			}
+			
 			tangents [p][0] = p2 [0] - p1 [0];
 			tangents [p][1] = p2 [1] - p1 [1];
 			tangents [p][2] = p2 [2] - p1 [2];
@@ -7889,41 +7886,70 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	}
 	
 	/**
+	 * For each point a of a skeleton point list (@param points): the last point b >= a whose arc-length distance from a
+	 * (getArclengthDistance) is at most refDistance, or -1 if there is none. The arc length is summed from a outward, with
+	 * the same segment lengths added in the same order as in getArclengthDistance, and it can only grow along the list,
+	 * so b is the farthest point within refDistance and every comparison gives the same result as computing each distance
+	 * on its own. The cost is the number of points times the points within refDistance, not the cube of the number of
+	 * points, which took hours for long skeletons (e.g. long filaments).
+	 * @return the index of b for each point
+	 * */
+	int [] getArclengthWindows (double [][] points) {
+		int up [] = new int [points.length];
+		double segment [] = new double [points.length];
+		for(int p = 1; p < points.length; p++) {
+			segment [p] = getDistance(points [p][0],points [p][1],points [p][2],
+					points [p-1][0],points [p-1][1],points [p-1][2]);
+		}
+		for(int a = 0; a < points.length; a++) {
+			up [a] = -1;
+			double al = 0.0;
+			for(int b = a; b < points.length; b++) {
+				if(b > a)	al += segment [b];
+				if(!(al <= refDistance))	break;	// also stops at a distance that is not a number
+				up [a] = b;
+			}
+		}
+		return up;
+	}
+	
+	/**
 	 * For a list of @param tangent vectors (double array with first dimension point ID and second dimensions X(0), Y(1), or Z(2) coordinate
 	 * @return the curvature.
-	 * Included from version v0.1.4 on.
+	 * Included from version v0.1.4 on. The tangents compared are those of the first and the last point within refDistance
+	 * (see getArclengthWindows).
 	 * */
 	double [] getCurvatures (double [][] points, double [][] tangents) {
 		double curvatures [] = new double [tangents.length];
-		double t1 [] = new double [3];
-		double t2 [] = new double [3];
+		double t1 [], t2 [];
 		double al = 0.0;
+		int up [] = getArclengthWindows(points);
+		int lo = 0;	// the first point from which point t lies within refDistance; it never moves back as t grows
 		
 		for(int t = 0; t < tangents.length; t++) {
 			t1 = tangents[t];
 			t2 = tangents[t];
 			
-			searchUpstream: for(int vu = tangents.length-1; vu >= t; vu--){
-				if(getArclengthDistance(points,t,vu)<= refDistance){
-					al = getArclengthDistance(points,t,vu);
-					t2 = tangents [vu];
-					break searchUpstream;
-				}
+			// upstream: the last point within refDistance of t
+			if(up [t] >= t){
+				al = getArclengthDistance(points,t,up [t]);
+				t2 = tangents [up [t]];
 			}
 			
-			searchDownstream: for(int vd = 0; vd <= t; vd++){
-				if(getArclengthDistance(points,vd,t)<= refDistance){
-					al = Math.abs(al)+Math.abs(getArclengthDistance(points,vd,t));
-					t1 = tangents [vd];
-					break searchDownstream;
-				}
+			// downstream: the first point within refDistance of t
+			while(lo <= t && up [lo] < t){
+				lo++;
 			}
-			curvatures [t] = getSignedCurvature(t1,t2,al);;
+			if(lo <= t){
+				al = Math.abs(al)+Math.abs(getArclengthDistance(points,lo,t));
+				t1 = tangents [lo];
+			}
+			curvatures [t] = getSignedCurvature(t1,t2,al);
 		}
 		
 		return curvatures;
 	}
-	
+
 	/**
 	 * @return the curvature between two tangent vectors @param t1 (3D vector) and @param t2 (3D vector)
 	 * The curvature is defined as |0.5 * (t2 - t1)| / @param arclength distance
