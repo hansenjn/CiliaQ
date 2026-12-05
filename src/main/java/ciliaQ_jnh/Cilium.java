@@ -1030,6 +1030,21 @@ class Cilium{
 	}
 	
 	/**
+	 * @return the first and the last skeleton point (first array dimension; second: 0 = x, 1 = y, 2 = z, calibrated as
+	 * in getSkeletonPointsForOriginalImage), or null if the skeleton has no point.
+	 * 
+	 * New in v0.2.2 since the basal-body assignment reads the two ends only,
+	 * without copying every point for each pair of a cilium and a basal body.
+	 * */
+	public double [][] getSkeletonEndsForOriginalImage (){
+		if(sklPointList == null || sklPointList.isEmpty()){
+			return null;
+		}
+		SklPoint first = sklPointList.get(0), last = sklPointList.get(sklPointList.size()-1);
+		return new double [][] {{first.x, first.y, first.z}, {last.x, last.y, last.z}};
+	}
+	
+	/**
 	 * @return first array dimension: points; 
 	 * second array dimension: 0 = x, 1 = y, 2 = z
 	 * The values will be in voxel units and not in the calibrated units 

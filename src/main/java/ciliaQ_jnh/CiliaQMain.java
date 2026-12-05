@@ -4,7 +4,7 @@ package ciliaQ_jnh;
  * 
  * Copyright (C) 2017-2023 Jan Niklas Hansen
  * First version: June 30, 2017  
- * This Version: November 18, 2026
+ * This Version: December 5, 2026
  * 
  * Parts of the code were inherited from MotiQ
  * (https://github.com/hansenjn/MotiQ).
@@ -86,8 +86,11 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	" - Point files (_CQl.txt) of long skeletons took hours to compute; now fast, with the same values\n"
 			+	" - Branched skeletons: the point list could zigzag through junctions (bending index, centre-line\n"
 			+	"   intensities, point files and the skeleton image affected in noisy images)\n"
+			+	" - Basal bodies: matched by the nearer end of the cilium's skeleton, as the dialog said\n"
+			+	"   (was: its nearest point)\n"
 			+ "\n"
-			+ "Do not pool intensity thresholds, 'compared to BG' and basal body intensities with v0.2.1 or older.\n"
+			+ "Do not pool with v0.2.1 or older: intensity thresholds, 'compared to BG', basal body intensities,\n"
+			+ "bending index and centre-line intensities; with segmented basal bodies also length and BB columns.\n"
 			+ "In 2D images with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
 			+ "As before: do not mix skeleton results (e.g. length) with versions before v0.1.7.";
 
@@ -4047,27 +4050,26 @@ private int nearestToObject(TreeMap<Integer, Uncalibrated3DPoint> chosen, int t,
 }
 
 /**
- * The distance from a basal body (voxel coordinates) to a cilium, in the calibrated unit: to the cilium's nearest
- * skeleton point, or to its centre if it has no skeleton. The measure of the basal-body assignment in time-lapses.
+ * The distance from a basal body (voxel coordinates) to a cilium, in the calibrated unit: to the nearer end of the
+ * cilium's skeleton (the first or the last skeleton point), or to its centre if it has no skeleton. The measure of
+ * every basal-body assignment (single images, classic time-lapse, linear assignment).
  *
- * New in v0.2.2
+ * New in v0.2.2 
+ * 
+ * Note: we found it to be more accurate to search for the nearest end point and not any point since otherwise a
+ * second spot lying on or beside the cilium could win against the basal body at the cilium's base, or since kinks
+ * at the base of the cilium could be skipped.
  */
-private double bbToCiliumDistance(Cilium theCilium, Uncalibrated3DPoint bb){
-	if(theCilium.sklAvailable) {
-		double minDist = Double.POSITIVE_INFINITY;
-		double sklPoints [][] = theCilium.getSkeletonPointsForOriginalImage();
-		for(int skl = 0; skl < sklPoints.length; skl++) {
-			double dist = getDistance(bb.x * theCilium.calibration, bb.y * theCilium.calibration, bb.z * theCilium.voxelDepth,
-					sklPoints[skl][0], sklPoints[skl][1], sklPoints[skl][2]);
-			if(dist < minDist) {
-				minDist = dist;
-			}
-		}
-		return minDist;
+private double bbToCiliumDistance(Cilium theCilium, Uncalibrated3DPoint theBB){
+	double bbX = theBB.x * theCilium.calibration, bbY = theBB.y * theCilium.calibration, bbZ = theBB.z * theCilium.voxelDepth;
+	double ends [][] = theCilium.sklAvailable ? theCilium.getSkeletonEndsForOriginalImage() : null;
+	if(ends != null) {
+		return Math.min(getDistance(bbX, bbY, bbZ, ends[0][0], ends[0][1], ends[0][2]),
+				getDistance(bbX, bbY, bbZ, ends[1][0], ends[1][1], ends[1][2]));
 	}
-	return getDistance(bb.x * theCilium.calibration, bb.y * theCilium.calibration, bb.z * theCilium.voxelDepth,
-			theCilium.xC, theCilium.yC, theCilium.zC);
+	return getDistance(bbX, bbY, bbZ, theCilium.xC, theCilium.yC, theCilium.zC);
 }
+
 
 /**
  * added time lapse mode on 23.04.2019 (JNH)
@@ -4260,40 +4262,13 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 			}
 			
 			//Assign cilia and basal bodies next:			
-			double minDist, dist;
-			double sklPoints [][];
-			
 			double matrixDist [][] = new double [cilia.size()][bbParticles.size()];
 			double matrixDistSquared [][] = new double [cilia.size()][bbParticles.size()];
-			Cilium theCilium;
 
 			progress.updateBarText("assigning basal bodies to cilia... compute distances");
 			for(int bb = 0; bb < bbParticles.size(); bb++){
 				for(int cil = 0; cil < cilia.size(); cil++){
-					theCilium = cilia.get(cil);
-					if(theCilium.sklAvailable) {
-						minDist = Double.POSITIVE_INFINITY;
-						sklPoints = theCilium.getSkeletonPointsForOriginalImage();
-						for(int skl = 0; skl < sklPoints.length; skl++) {
-							dist = getDistance(bbParticles.get(bb).x * theCilium.calibration,
-									bbParticles.get(bb).y * theCilium.calibration,
-									bbParticles.get(bb).z * theCilium.voxelDepth,
-									sklPoints[skl][0],
-									sklPoints[skl][1],
-									sklPoints[skl][2]);
-							if(dist < minDist) {
-								minDist = dist;
-							}
-						}
-						matrixDist [cil][bb] =  minDist;
-					}else {
-						matrixDist [cil][bb] =  getDistance(bbParticles.get(bb).x * theCilium.calibration,
-								bbParticles.get(bb).y * theCilium.calibration,
-								bbParticles.get(bb).z * theCilium.voxelDepth,
-								theCilium.xC,
-								theCilium.yC,
-								theCilium.zC);
-					}
+					matrixDist [cil][bb] = bbToCiliumDistance(cilia.get(cil), bbParticles.get(bb));
 					
 					// If out of range reset to border to out of range to let out of range connections not matter
 					matrixDistSquared [cil][bb] = matrixDist [cil][bb];
@@ -6566,7 +6541,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gdB.setInsets(0,0,0);	gdB.addCheckbox("BB channel contains labels (one value per object)", labelModeBB);
 	
 			gdB.setInsets(5,0,0);	gdB.addChoice("Assign", bbAssignmentOptions, bbAssignmentSelection);
-			gdB.setInsets(5,0,0);	gdB.addNumericField("Max allowed BB-center-to-cilium-skeleton distance (calibrated units): ", maxDistanceBBCiliumEnd, 2);
+			gdB.setInsets(5,0,0);	gdB.addNumericField("Max allowed BB-center-to-cilium-skeleton-end distance (calibrated units): ", maxDistanceBBCiliumEnd, 2);
 			gdB.setInsets(5,0,0);	gdB.addChoice("Remove", bbCiliaFilterOptions, bbCiliaFilterSelection);
 			
 			gdB.showDialog();
@@ -7421,32 +7396,12 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			return bbUsed;
 		}
 		
-		double minDist, dist;
-		double sklPoints [][];
 		double matrixDist [][] = new double [frameCilia.size()][frameBBs.size()];
 		double matrixDistSquared [][] = new double [frameCilia.size()][frameBBs.size()];
-		Cilium theCilium;
-		
+
 		for(int bb = 0; bb < frameBBs.size(); bb++){
 			for(int cil = 0; cil < frameCilia.size(); cil++){
-				theCilium = frameCilia.get(cil);
-				if(theCilium.sklAvailable) {
-					minDist = Double.POSITIVE_INFINITY;
-					sklPoints = theCilium.getSkeletonPointsForOriginalImage();
-					for(int skl = 0; skl < sklPoints.length; skl++) {
-						dist = getDistance(frameBBs.get(bb).x * theCilium.calibration,
-								frameBBs.get(bb).y * theCilium.calibration,
-								frameBBs.get(bb).z * theCilium.voxelDepth,
-								sklPoints[skl][0], sklPoints[skl][1], sklPoints[skl][2]);
-						if(dist < minDist) minDist = dist;
-					}
-					matrixDist [cil][bb] = minDist;
-				}else {
-					matrixDist [cil][bb] = getDistance(frameBBs.get(bb).x * theCilium.calibration,
-							frameBBs.get(bb).y * theCilium.calibration,
-							frameBBs.get(bb).z * theCilium.voxelDepth,
-							theCilium.xC, theCilium.yC, theCilium.zC);
-				}
+				matrixDist [cil][bb] = bbToCiliumDistance(frameCilia.get(cil), frameBBs.get(bb));
 				matrixDistSquared [cil][bb] = matrixDist [cil][bb];
 				if(matrixDistSquared [cil][bb] > maxDistanceBBCiliumEnd) {
 					matrixDistSquared [cil][bb] = maxDistanceBBCiliumEnd;
