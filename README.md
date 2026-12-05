@@ -90,7 +90,7 @@ CiliaQ is used around the globe! Here are some published studies with CiliaQ ana
 - Corral-Serrano, J.C., **2025**. A novel recurrent ARL3 variant c.209G > A p.(Gly70Glu) causes variable non-syndromic dominant retinal dystrophy with defective lipidated protein transport in human retinal stem cell models. *Hum. Mol. Genet.*, Volume 34, Issue 9, 1 May 2025, Pages 821–834. https://doi.org/10.1093/hmg/ddaf029
 - Lange et al., **2025**. A conserved mechanism for the retrieval of polyubiquitinated proteins from cilia. *Cell*. https://doi.org/10.1016/j.cell.2025.07.043
 - Rezi, C.K., et al., **2025**. KIF13B controls ciliary protein content by promoting endocytic retrieval and suppressing release of large extracellular vesicles from cilia. *Curr. Biol.*. https://doi.org/10.1016/j.cub.2025.08.022.
-- Hansen, J.N., et al., **2025**. Intrinsic Diversity In Primary Cilia Revealed Through Spatial Proteomics. *Cell* (Accepted). Preprint: https://www.biorxiv.org/content/10.1101/2024.10.20.619273
+- Hansen, J.N., et al., **2025**. Intrinsic heterogeneity of primary cilia revealed through spatial proteomics. *Cell*. https://doi.org/10.1016/j.cell.2025.08.039
   - Contains CiliaQ analysis revealing the protein localization of 715 different proteins in over 100,000 cilia to cluster and detect ciliary microdomains.
 
 - Your paper to be featured here? Let me know!
