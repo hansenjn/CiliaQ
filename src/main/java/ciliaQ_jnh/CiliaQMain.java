@@ -410,7 +410,7 @@ public void run(String arg) {
 			// Waiting for od to be done
 			while (od.done == false && !fileListClosed[0]) {
 				try {
-					Thread.currentThread().sleep(50);
+					Thread.sleep(100);
 				} catch (Exception e) {
 				}
 			}
@@ -7382,13 +7382,28 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	
 	/**
 	 * Returns the tracking anchor for a cilium: BB center (calibrated) if available,
-	 * otherwise the cilium centroid. New in v0.2.2
+	 * otherwise the cilium centroid.
 	 */
-	private double[] getAnchor(Cilium c){	// NEW
+	private double[] getAnchor(Cilium c){
 		if(c.bbAvailable){
 			return new double[]{c.bbX * c.calibration, c.bbY * c.calibration, c.bbZ * c.voxelDepth};
 		}
 		return new double[]{c.xC, c.yC, c.zC};
+	}
+	
+	/**
+	 * The distance by which linear assignment links cilium a (the last of a track) to cilium b (a later frame), like with
+	 * like: between the BB centers if both have a BB, else between the cilium centroids if both have a cilium, else between
+	 * their anchors (getAnchor: the BB of one, the centroid of the other). So a BB that is missing in one frame does not move
+	 * the compared point from the base to the middle of the cilium (about half its length), which broke tracks at short
+	 * tracking distances.
+	 */
+	private double getLinkDistance(Cilium a, Cilium b){
+		if(!(a.bbAvailable && b.bbAvailable) && a.ciliumAvailable && b.ciliumAvailable){
+			return getDistance(a.xC, a.yC, a.zC, b.xC, b.yC, b.zC);
+		}
+		double [] pa = getAnchor(a), pb = getAnchor(b);
+		return getDistance(pa[0],pa[1],pa[2], pb[0],pb[1],pb[2]);
 	}
 
 	/**
@@ -7452,9 +7467,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	
 	/**
 	 * Builds TimelapseCilium objects by detecting cilia per frame and linking them
-	 * frame-to-frame via linear-sum assignment (Hungarian). Anchored on BB centers
-	 * (fallback: cilium centroid if no BB). Allows up to maxFrameGap missed frames.
-	 * New in v0.2.2
+	 * frame-to-frame via linear-sum assignment (Hungarian), by the distance of getLinkDistance
+	 * (BB centers, or cilium centroids if a BB is missing). Allows up to maxFrameGap missed frames.
 	 */
 	private ArrayList<TimelapseCilium> trackCiliaLinearAssignment(ImagePlus imp,
 			boolean measureC2local, boolean measureC3local, boolean measureBasalLocal,
@@ -7567,10 +7581,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			double rawDist [][] = new double [openIdx.size()][current.size()];
 			for(int r = 0; r < openIdx.size(); r++){
 				Cilium last = tracks.get(openIdx.get(r)).get(tracks.get(openIdx.get(r)).size()-1);
-				double [] aLast = getAnchor(last);
 				for(int col = 0; col < current.size(); col++){
-					double [] aCur = getAnchor(current.get(col));
-					double d = getDistance(aLast[0],aLast[1],aLast[2], aCur[0],aCur[1],aCur[2]);
+					double d = getLinkDistance(last, current.get(col));
 					rawDist[r][col] = d;
 					// gate: beyond maxTrackingDistance -> clamp so it won't be preferred, reject later
 					cost[r][col] = (d > maxTrackingDistance) ? maxTrackingDistance : d;
