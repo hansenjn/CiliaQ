@@ -1,0 +1,20 @@
+* text=auto eol=lf
+
+# Images
+*.[Pp][Nn][Gg] binary
+*.[Jj][Pp][Gg] binary
+*.[Jj][Pp][Ee][Gg] binary
+*.[Tt][Ii][Ff] binary
+*.[Tt][Ii][Ff][Ff] binary
+*.[Gg][Ii][Ff] binary
+*.[Bb][Mm][Pp] binary
+
+# Archives and build artifacts
+*.jar binary
+*.zip binary
+*.class binary
+*.pdf binary
+
+# Windows scripts need CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf

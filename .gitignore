@@ -44,11 +44,21 @@ local.properties
 # Locally stored "Eclipse launch configurations"
 *.launch
 
-# Maven related
-target/*
-
-# Mac related
+# Mac
 .DS_Store
+
+# Windows
+Thumbs.db
+desktop.ini
+
+# Linux
+*~
+.Trash-*
+.directory
 
 # R
 .Rhistory
+
+# Maven related
+target/*
+/target/
