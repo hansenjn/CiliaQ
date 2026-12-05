@@ -4344,36 +4344,9 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 				}
 			}
 		}
-				
-		{	
-			// New in v0.2.2: does the reconstruction channel carry intensity information, and does it look like labels?
-			int nObj = 0, nSingle = 0, nConst = 0, nCiliaMin2 = 0;
-			java.util.HashSet<Double> constValues = new java.util.HashSet<Double>();
-			for (int i = 0; i < cilia.size(); i++) {
-				if (!cilia.get(i).ciliumAvailable || cilia.get(i).excluded)
-					continue;
-				nObj++;
-				boolean single = cilia.get(i).minCiliumIntensity == cilia.get(i).maxCiliumIntensity;
-				if (single)
-					nSingle++;
-				if (cilia.get(i).voxels < 2)
-					continue; // a one-voxel cilium holds one value anyway
-				nCiliaMin2++;
-				if (single) {
-					nConst++;
-					constValues.add(Double.valueOf(cilia.get(i).minCiliumIntensity));
-				}
-			}
-			noteSingleValuedObjects(nObj, nSingle, " (File " + name + ", Dir: " + dir + ")", progress);	// New in v0.2.2
-			if (!labelModeCilia && nConst >= 3 && 2 * nConst >= nCiliaMin2 && constValues.size() >= 2) {	// New in v0.2.2: per image
-				progress.notifyMessage("Label image without label mode? Most cilia hold one constant value each, and the"
-						+ " values differ between cilia - the pattern of a label image (one value per object) analysed without"
-						+ " label mode: touching cilia merge and label values are reported as intensities. If this is a label"
-						+ " image, re-run with 'Contains labels' checked under Cilia (macro: label-mode-cilia)."
-						+ " (File " + name + ", Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
-			}
-		}
 		
+		noteLabels(cilia, false, name, dir);	// New in v0.2.2
+
 		for(int i = 0; i < cilia.size(); i++){
 			if(cilia.get(i).excluded) {
 				if(cilia.get(i).ciliumAvailable) {
@@ -4877,10 +4850,11 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 				progress.notifyMessage("No BBs found in image - no BBs added. File " + name
 						+ " (Dir: " + dir + ")", ProgressReporter.NOTIFICATION);	// the analysis goes on (as in linear assignment)
 				if (bbCiliaFilterSelection.equals(bbCiliaFilterOptions[2]) || bbCiliaFilterSelection.equals(bbCiliaFilterOptions[3])) { //  "cilia without BBs" or "cilia without BBs and BBs without cilia"
-					// Exclude Cilia without BBs. If no BBs detected, need to cancel whole image.
+					/*	With no basal body, the filter excludes every cilium; the results are still written (the settings, no
+					 *	row), as in linear assignment and for single images, so a batch keeps a record of each image. */
 					progress.notifyMessage("Since no BBs found and cilia without BBs excluded, no cilia remaining in file " + name 
-							+ " (Dir: " + dir + ") - skipped analysis", ProgressReporter.NOTIFICATION);
-					return;
+							+ " (Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
+					for(int i = 0; i < timelapseCilia.size(); i++)	timelapseCilia.get(i).excluded = true;
 				}
 			}else {
 				//Iterate over all time points and within each time point assign bbs and cilia
@@ -4988,6 +4962,17 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	// New in v0.2.2: the cilia the basal-body filter removed, each once (counted per frame before, under the border option)
 	for(int i = 0; i < timelapseCilia.size(); i++) {
 		if(timelapseCilia.get(i).excluded && timelapseCilia.get(i).ciliumAvailable)	excludedCiliaBB++;	// cilia only: linear assignment also removes tracks of basal bodies only
+	}
+	
+	// New in v0.2.2: the label notes, as for single images, on the cilia of every frame of the objects kept
+	{
+		ArrayList<Cilium> frameCilia = new ArrayList<Cilium>();
+		for(int i = 0; i < timelapseCilia.size(); i++) {
+			if(!timelapseCilia.get(i).excluded) {
+				frameCilia.addAll(timelapseCilia.get(i).cilia);
+			}
+		}
+		noteLabels(frameCilia, true, name, dir);
 	}
 
 	boolean touchesXY, touchesZ;
@@ -6744,6 +6729,48 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	}
 
 	/**
+	 * Does the reconstruction channel carry intensity information, and does it look like labels? Writes
+	 * the line of noteSingleValuedObjects and, without label mode, the hint "Label image without label mode?" when most
+	 * cilia hold one constant value each and the values differ between cilia. Once per image: a single image passes its
+	 * cilia, a time-lapse the cilia of every frame of its objects (each frame's cilium is one object here).
+	 * 
+	 * New in v0.2.2 
+	 *
+	 * @param cilia	the cilia; those excluded and the frames without a cilium are left out
+	 * @param perFrame	the cilia are those of every frame of a time-lapse: the line counts cilium frames, not cilia
+	 * @param name	the file name, for the messages
+	 * @param dir	the directory, for the messages
+	 */
+	private void noteLabels(ArrayList<Cilium> cilia, boolean perFrame, String name, String dir){
+		int nObj = 0, nSingle = 0, nConst = 0, nCiliaMin2 = 0;
+		java.util.HashSet<Double> constValues = new java.util.HashSet<Double>();
+		for (int i = 0; i < cilia.size(); i++) {
+			if (!cilia.get(i).ciliumAvailable || cilia.get(i).excluded)
+				continue;
+			nObj++;
+			boolean single = cilia.get(i).minCiliumIntensity == cilia.get(i).maxCiliumIntensity;
+			if (single)
+				nSingle++;
+			if (cilia.get(i).voxels < 2)
+				continue; // a one-voxel cilium holds one value anyway
+			nCiliaMin2++;
+			if (single) {
+				nConst++;
+				constValues.add(Double.valueOf(cilia.get(i).minCiliumIntensity));
+			}
+		}
+		noteSingleValuedObjects(nObj, nSingle, perFrame ? "cilium frames (a cilium in one time step)" : "objects",
+				" (File " + name + ", Dir: " + dir + ")", progress);
+		if (!labelModeCilia && nConst >= 3 && 2 * nConst >= nCiliaMin2 && constValues.size() >= 2) {
+			progress.notifyMessage("Label image without label mode? Most cilia hold one constant value each, and the"
+					+ " values differ between cilia - the pattern of a label image (one value per object) analysed without"
+					+ " label mode: touching cilia merge and label values are reported as intensities. If this is a label"
+					+ " image, re-run with 'Contains labels' checked under Cilia (macro: label-mode-cilia)."
+					+ " (File " + name + ", Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
+		}
+	}
+	
+	/**
 	 * New in v0.2.2: a log line saying what the intensity columns of the reconstruction channel hold when they hold no
 	 * intensities. Since the columns are written in every case (the values can link the objects to other data),
 	 * a user reading them needs to know what the numbers are:
@@ -6759,18 +6786,19 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	 * hint about a label image read without label mode, a notification would repeat them; in label mode the user chose
 	 * labels, so the line only confirms it. With it, a user can match a cilium in _CQ.txt to its label in the label image.
 	 *
-	 * @param nObjects		the cilia of the image
+	 * @param nObjects		the cilia of the image (time-lapse: of every frame, see noteLabels)
 	 * @param nSingleValued	those whose voxels all hold the same value in the reconstruction channel
+	 * @param objects		what nObjects counts, for the line: "objects", or "cilium frames (...)" for a time-lapse
 	 * @param where			" (File ..., Dir: ...)", appended to the line
 	 * @param progress		the progress reporter (as the field of the same name)
 	 */
-	void noteSingleValuedObjects(int nObjects, int nSingleValued, String where, ProgressReporter progress){
+	void noteSingleValuedObjects(int nObjects, int nSingleValued, String objects, String where, ProgressReporter progress){
 		if(labelModeCilia){
 			progress.notifyMessage("Label mode: the intensity columns of the reconstruction channel give the label values"
 					+ " (per frame: minimum = maximum = average = the label of the cilium; over time, labels that differ"
 					+ " between frames are averaged), not intensities." + where, ProgressReporter.LOG);
 		}else if(nObjects > 0 && nSingleValued == nObjects){
-			progress.notifyMessage("Each of the " + nObjects + " objects holds a single value in the reconstruction channel"
+			progress.notifyMessage("Each of the " + nObjects + " " + objects + " holds a single value in the reconstruction channel"
 					+ " (label IDs or a binary mask), so its intensity columns carry no intensity information." + where,
 					ProgressReporter.LOG);
 		}

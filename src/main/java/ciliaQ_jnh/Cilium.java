@@ -311,10 +311,12 @@ class Cilium{
 		this.calibration = cal.pixelWidth;
 		this.voxelDepth = cal.pixelDepth;
 		this.t = frameIndex;
-				
-		this.xMin = 0;
-		this.yMin = 0;
-		this.zMin = 0;
+		
+		/*	The box is the basal body's voxel: a time-lapse object takes its box over all its frames, so a frame that
+		 *	holds only the basal body keeps the object's images (_C<n>.tif, the 3D render) around the cilium. */
+		this.xMin = this.xMax = (int) Math.round(basalBodyWithoutCilium.x);
+		this.yMin = this.yMax = (int) Math.round(basalBodyWithoutCilium.y);
+		this.zMin = this.zMax = (int) Math.round(basalBodyWithoutCilium.z);
 			
 		this.minCiliumIntensity = 0.0;
 		this.minC2Intensity = 0.0;
