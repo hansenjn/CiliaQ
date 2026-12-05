@@ -4604,11 +4604,11 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody z center ["+calibrationDimension+"]";;
 
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center A intensity";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity within 1 "+calibrationDimension+" to basal body";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity 1-2 "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity within " + bbRadius(imp, 1.0) + " "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity " + bbRadius(imp, 1.0) + "-" + bbRadius(imp, 2.0) + " "+calibrationDimension+" to basal body";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center B intensity";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within 1 "+calibrationDimension+" to basal body";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity 1-2 "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within " + bbRadius(imp, 1.0) + " "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity " + bbRadius(imp, 1.0) + "-" + bbRadius(imp, 2.0) + " "+calibrationDimension+" to basal body";
 							
 	tw1.append(""+appendTxt);
 	
@@ -4724,12 +4724,12 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbY * calibration);
 		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbZ * voxelDepth);
 
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbCenterIntensityC2);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbIntensityRadius1C2);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbIntensityRadius2C2);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbCenterIntensityC3);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbIntensityRadius1C3);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbIntensityRadius2C3);
+		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbCenterIntensityC2);
+		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius1C2);
+		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius2C2);
+		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbCenterIntensityC3);
+		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius1C3);
+		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius2C3);
 				
 		appendTxt = name + appendTxt;
 		tw1.append(""+appendTxt);
@@ -5193,11 +5193,11 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody z center (time-averaged) ["+calibrationDimension+"]";
 
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center A intensity (time-averaged)";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity within 1 "+calibrationDimension+" to basal body (time-averaged)";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity 1-2 "+calibrationDimension+" to basal body (time-averaged)";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity within " + bbRadius(imp, 1.0) + " "+calibrationDimension+" to basal body (time-averaged)";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity " + bbRadius(imp, 1.0) + "-" + bbRadius(imp, 2.0) + " "+calibrationDimension+" to basal body (time-averaged)";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center B intensity (time-averaged)";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within 1 "+calibrationDimension+" to basal body (time-averaged)";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity 1-2 "+calibrationDimension+" to basal body (time-averaged)";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within " + bbRadius(imp, 1.0) + " "+calibrationDimension+" to basal body (time-averaged)";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity " + bbRadius(imp, 1.0) + "-" + bbRadius(imp, 2.0) + " "+calibrationDimension+" to basal body (time-averaged)";
 	
 	// New in v0.2.2: the frames each average rests on, last so that the columns before keep their positions
 	appendTxt += "	" + "# frames with cilium";
@@ -5269,12 +5269,12 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbYAvg * calibration);
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbZAvg * voxelDepth);
 		
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbCenterIntensityC2Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbIntensityRadius1C2Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbIntensityRadius2C2Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbCenterIntensityC3Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbIntensityRadius1C3Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbIntensityRadius2C3Avg);
+		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbCenterIntensityC2Avg);
+		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius1C2Avg);
+		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius2C2Avg);
+		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbCenterIntensityC3Avg);
+		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius1C3Avg);
+		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius2C3Avg);
 		
 		// New in v0.2.2: the frames each average rests on
 		appendTxt += "	" + dformat0.format(timelapseCilia.get(i).framesWithCilium);
@@ -5465,36 +5465,12 @@ public void saveIndividualCiliumKinetics(TimelapseCilium cilium, String ciliumID
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody z center ["+calibrationDimension+"]";;
 
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center A intensity";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity within 1 "+calibrationDimension+" to basal body";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity 1-2 "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity within " + bbRadius(imp, 1.0) + " "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "A intensity " + bbRadius(imp, 1.0) + "-" + bbRadius(imp, 2.0) + " "+calibrationDimension+" to basal body";
 	appendTxt += "	"; if(segmentedBB) appendTxt += "basalbody center B intensity";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within 1 "+calibrationDimension+" to basal body";
-	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity 1-2 "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity within " + bbRadius(imp, 1.0) + " "+calibrationDimension+" to basal body";
+	appendTxt += "	"; if(segmentedBB) appendTxt += "B intensity " + bbRadius(imp, 1.0) + "-" + bbRadius(imp, 2.0) + " "+calibrationDimension+" to basal body";
 	
-	//From v0.2.2 we do no longer print the profiles in the main file, facilitating analysis
-	//Profiles can instead be loaded and plotted programmatically from another file
-//	if(measureC2local && skeletonize){
-//		appendTxt += "	" + "Profile A (arc length step: " + dformat6.format(calibration) + ")";
-//		for(int i = 0; i < nrOfProfileCols-1; i++){
-//			appendTxt += "	";
-//		}
-//		appendTxt += "	" + "Profile A (normalized to reconstruction channel) (arc length step: " + dformat6.format(calibration) + ")";
-//		for(int i = 0; i < nrOfProfileCols-1; i++){
-//			appendTxt += "	";
-//		}
-//	}
-		
-//	if(measureC3local && skeletonize){
-//		appendTxt += "	" + "Profile B (arc length step: " + dformat6.format(calibration) + ")";
-//		for(int i = 0; i < nrOfProfileCols-1; i++){
-//			appendTxt += "	";
-//		}
-//		appendTxt += "	" + "Profile B (normalized to reconstruction channel) (arc length step: " + dformat6.format(calibration) + ")";
-//		for(int i = 0; i < nrOfProfileCols-1; i++){
-//			appendTxt += "	";
-//		}
-//	}				
-					
 	tw1.append(""+appendTxt);
 				
 	int time = 0;
@@ -5642,12 +5618,12 @@ public void saveIndividualCiliumKinetics(TimelapseCilium cilium, String ciliumID
 		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbY * calibration);
 		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbZ * voxelDepth);
 
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbCenterIntensityC2);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbIntensityRadius1C2);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbIntensityRadius2C2);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbCenterIntensityC3);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbIntensityRadius1C3);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbIntensityRadius2C3);
+		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbCenterIntensityC2);
+		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius1C2);
+		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius2C2);
+		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbCenterIntensityC3);
+		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius1C3);
+		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius2C3);
 		tw1.append(""+appendTxt);
 		
 		appendTxt = name + appendTxt;
@@ -6531,10 +6507,10 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gdB.addMessage("Basal Body (BB) detection preferences",HeadingFont);
 			
 			gdB.setInsets(0,0,0);	gdB.addMessage("You selected to detect basal bodies from channel " + basalStainC +"."
-					+ "\nThis requires that this channel is segmented and labels basal bodies."
+					+ "\nThis requires that this channel is segmented and marks basal bodies."
 					+ "\nPlease determine how basal bodies shall be detected from the segmented channel,"
 					+ "\nhow they shall be assigned to cilia, and whether BBs and cilia matching shall be"
-					+ "\nused to remove cilia.", InstructionsFont);
+					+ "\nused to remove BBs and/or cilia.", InstructionsFont);
 				
 			gdB.setInsets(5,0,0);	gdB.addNumericField("minimum BB object size [voxel]: ", minBBSize, 0);
 			gdB.setInsets(0,0,0);	gdB.addCheckbox("Increase range for connecting pixels to form a BB object", increaseRangeBB);
@@ -6677,15 +6653,6 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					+ single + "), so it is a binary mask: every intensity column measured in the"
 					+ " reconstruction channel will report that constant and means nothing."
 					+ where, ProgressReporter.NOTIFICATION);
-		}
-		if(cBasalStain > 0){
-			double singleBB = singleNonZeroValue(imp, cBasalStain);
-			if(!Double.isNaN(singleBB)){
-				progress.notifyMessage("Basal stain channel " + cBasalStain + " holds a single"
-					+ " non-zero value (" + singleBB + "), so the basal body intensity columns"
-					+ " report that constant and mean nothing."
-					+ where, ProgressReporter.NOTIFICATION);
-			}
 		}
 	}
 
@@ -8089,6 +8056,16 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			macroDefaults.remove(key);
 	}
 
+	/**
+	 * The radius of a basal-body intensity column in the image's unit, as Cilium measures it
+	 * (tools.micronToImageUnit): "1" for 1 micron in an image calibrated in microns or in pixels, "1000" in nm.
+	 *
+	 * Added in version v0.2.2
+	 **/
+	private static String bbRadius(ImagePlus imp, double microns) {
+		return plainNumber(tools.micronToImageUnit(imp.getCalibration(), microns));
+	}
+	
 	/**
 	 * A number as a macro value: whole numbers without decimals (10, not 10.0).
 	 * 
