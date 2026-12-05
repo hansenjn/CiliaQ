@@ -30,7 +30,11 @@ import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.PriorityQueue;
 
 import ciliaQ_skeleton_analysis.AnalyzeSkeleton_;
 import ciliaQ_skeleton_analysis.Point;
@@ -1133,107 +1137,17 @@ class Cilium{
 			}
 		}
 		
-		//count points 
-		int nPoints = shortestPath[chosenShortestPath].size();
-		SklPoint startEnd = new SklPoint(Math.round(sklRes.getSpStartPosition()[chosenShortestPath][0] / calibration * 3.0),
-				Math.round(sklRes.getSpStartPosition()[chosenShortestPath][1] / calibration * 3.0),
-				Math.round(sklRes.getSpStartPosition()[chosenShortestPath][2] / voxelDepth * 3.0));
-//		progress.notifyMessage("start " + startEnd.x + " " + startEnd.y + " " + startEnd.z, ProgressReporter.LOG);
-		if(nPoints == 0){
+		if(shortestPath[chosenShortestPath].size() == 0){
 			return null;
 		}
 		
-		//get trace list -  new method
-		ArrayList<SklPoint> list = new ArrayList<SklPoint>(nPoints);
-		ArrayList<SklPoint> unsortedList = new ArrayList<SklPoint>(nPoints);
-		
-		
-		//save unsorted list
-		SklPoint tempPoint;
-		for(int i = 0; i < nPoints; i++){
-			tempPoint = new SklPoint(shortestPath[chosenShortestPath].get(i));
-			if(!(tempPoint.x == startEnd.x && tempPoint.y == startEnd.y && tempPoint.z == startEnd.z)){
-				unsortedList.add(tempPoint);
-			}
-		}
-		
-		//create list of junction voxels
-		ArrayList<SklPoint> junctions = new ArrayList<SklPoint>(sklRes.getListOfJunctionVoxels().size());
-		for(int i = 0; i < sklRes.getListOfJunctionVoxels().size(); i++){
-			junctions.add(new SklPoint(sklRes.getListOfJunctionVoxels().get(i)));
-		}
-
-		//create sortedList (list)
-		{
-			list.add(startEnd);
-			int index = 0;
-			double distance;
-			SklPoint p;
-			int pIndex;
-			while(!unsortedList.isEmpty()){
-				distance = Double.POSITIVE_INFINITY; 
-				p = null;
-				pIndex = -1;
-				for(int i = 0; i < unsortedList.size(); i++){
-					if(getDistance(unsortedList.get(i),list.get(index)) < distance){
-						p = unsortedList.get(i);
-						pIndex = i;
-						distance = getDistance(unsortedList.get(i),list.get(index));
-					}
-				}
-				if(distance <= constants.sqrt3){
-					list.add(p);
-					index++;
-				}else{
-					boolean check = true;
-					for(int rest = 0; rest < unsortedList.size(); rest++){
-						check = false;
-						for(int jnc = 0; jnc < junctions.size(); jnc++){
-							if(junctions.get(jnc).x == unsortedList.get(rest).x 
-									&& junctions.get(jnc).y == unsortedList.get(rest).y 
-									&& junctions.get(jnc).z == unsortedList.get(rest).z){
-								check = true;
-								break;
-							}
-						}
-						if(check == false){
-							break;
-						}
-					}
-					if(check){
-						//all remaining points not included are junction voxels and can be removed
-//						progress.notifyMessage("Info for expert users: rmp " + unsortedList.size() + " from profile.", ProgressReporter.LOG);
-//						sklImp.show();
-//						for(int uI = 0; uI < unsortedList.size(); uI++){
-//							progress.notifyMessage("Info for expert users: uL x " + unsortedList.get(uI).x 
-//									+ " y " + unsortedList.get(uI).y
-//									+ " z " + unsortedList.get(uI).z, ProgressReporter.LOG);
-//						}
-//						for(int uI = 0; uI < junctions.size(); uI++){
-//							progress.notifyMessage("Info for expert users: jnc x " + junctions.get(uI).x 
-//									+ " y " + junctions.get(uI).y
-//									+ " z " + junctions.get(uI).z, ProgressReporter.LOG);
-//						}
-//						for(int uI = 0; uI < list.size(); uI++){
-//							progress.notifyMessage("Info for expert users: sL x " + list.get(uI).x 
-//									+ " y " + list.get(uI).y
-//									+ " z " + list.get(uI).z, ProgressReporter.LOG);
-//						}
-//						new WaitForUserDialog("Check error").show();
-//						sklImp.hide();
-						break;
-					}else{
-						//listing needs to go on because there are still non junction voxels in the queue
-						list.add(p);
-						index++;
-					}				
-				}
-				unsortedList.remove(pIndex);				
-			}
-		}
-		unsortedList.clear();
-		unsortedList = null;
-		list.trimToSize();				
+		/*
+		 * Fix in v0.2.2: the points in the path's own order (getPathInOrder). Before, the points were sorted greedily by the
+		 * nearest remaining point. On heavily branched skeletons the path passes junction clusters of hundreds or thousands
+		 * of voxels; the greedy sorting wandered through them and jumped back and forth, so the arc length, the bending index
+		 * and the profiles were wrong (e.g. an arc length 5.8 times the cilia length).
+		 */
+		ArrayList<SklPoint> list = getPathInOrder(shortestPath[chosenShortestPath], sklRes.getListOfJunctionVoxels());			
 
 		//remove modification by upscaling
 		for(int i = 0; i < list.size(); i++){
@@ -1319,6 +1233,171 @@ class Cilium{
 		return list;
 	}
 
+	/**
+	 * Returns the points of the cilium's longest shortest path in order, from one end to the other (upscaled voxel
+	 * coordinates of the skeleton image).
+	 *
+	 * AnalyzeSkeleton_ lists the path branch by branch: the voxels of a branch in order, but at each junction (where
+	 * branches meet) all voxels of the junction cluster, in no useful order. Since such a cluster can hold thousands of
+	 * voxels on a branched skeleton, this method keeps the branch voxels as listed and replaces each cluster by the
+	 * shortest route through it (getRouteThroughCluster). Each step of the list then goes to a neighbouring voxel.
+	 *
+	 * Until v0.2.1 the points were sorted by "nearest remaining point", which zigzagged through large clusters: on one
+	 * extreme test image, one cilium's point list was 5.8 times as long as the cilium, with a bending index of 9.69
+	 * instead of 1.66. Since the bending index, the centre-line intensities and the point file (_CQl.txt) build on this
+	 * list, they are with this new function much improved for cilia on noisy, branched masks.
+	 * 
+	 * New in V0.2.2
+	 *
+	 * @param path		the longest shortest path from AnalyzeSkeleton_
+	 * @param junctions	all junction voxels of the skeleton
+	 */
+	private ArrayList<SklPoint> getPathInOrder(ArrayList<Point> path, ArrayList<Point> junctions){
+		// Using hashes for a quick check whether a path voxel is a junction voxel
+		HashSet<Long> junctionKeys = new HashSet<Long>(junctions.size() * 2);
+		
+		for(int i = 0; i < junctions.size(); i++){
+			junctionKeys.add(getVoxelKey(junctions.get(i).x, junctions.get(i).y, junctions.get(i).z));
+		}
+		
+		ArrayList<SklPoint> list = new ArrayList<SklPoint>(path.size());
+		int i = 0, j;
+		while(i < path.size()){
+			// j moves on over consecutive junction voxels
+			j = i;
+			while(j < path.size() && junctionKeys.contains(getVoxelKey(path.get(j).x, path.get(j).y, path.get(j).z))){
+				j++;
+			}
+			if(j == i){
+				// a branch or end voxel: kept as listed
+				list.add(new SklPoint(path.get(i)));
+				i++;
+			}else{
+				// voxels i to j-1 are one junction cluster (AnalyzeSkeleton_ groups touching junction voxels into one):
+				// replaced by the route from the voxel before to the one after
+				list.addAll(getRouteThroughCluster(path.subList(i, j),
+						i > 0 ? path.get(i-1) : null, j < path.size() ? path.get(j) : null));
+				i = j;
+			}
+		}
+		list.trimToSize();
+		return list;
+	}
+	
+	/**
+	 * Returns the shortest route through one junction cluster, as neighbouring voxels: from the cluster voxel nearest the
+	 * path's voxel before the cluster to the one nearest the path's voxel after it. A step to one of the 26 neighbours
+	 * counts 1, √2 or √3 voxels (straight, surface diagonal, space diagonal), so the route is the shortest in length, as a
+	 * centre line would run.
+	 *
+	 * At the start or end of the path, the route is one voxel: the one nearest the path's next (or previous) voxel. So a
+	 * path that starts in a junction cluster (e.g. at a loop or in a tiny object) starts there.
+	 *
+	 * New in V0.2.2
+	 *
+	 * @param cluster	the voxels of the junction cluster, as listed in the path
+	 * @param before	the path's voxel before the cluster (null at the start of the path)
+	 * @param after		the path's voxel after the cluster (null at the end of the path)
+	 * */
+	private ArrayList<SklPoint> getRouteThroughCluster(List<Point> cluster, Point before, Point after){
+		int n = cluster.size();
+		int a = getNearestVoxel(cluster, before != null ? before : after);
+		int b = getNearestVoxel(cluster, after != null ? after : before);
+		
+		// voxel key -> index in cluster, to find a voxel's neighbours in the cluster
+		HashMap<Long,Integer> index = new HashMap<Long,Integer>(n * 2);
+		
+		for(int k = 0; k < n; k++){
+			index.put(getVoxelKey(cluster.get(k).x, cluster.get(k).y, cluster.get(k).z), k);
+		}
+		double dist [] = new double [n];	// shortest distance from a found so far
+		int previous [] = new int [n];		// the voxel that distance came from (-1: none)
+		Arrays.fill(dist, Double.POSITIVE_INFINITY);
+		Arrays.fill(previous, -1);
+		
+		// Dijkstra from a to b. Queue entries: {distance, voxel index}, nearest first; ties broken by the index, so the
+		// same image always gives the same route
+		PriorityQueue<double[]> queue = new PriorityQueue<double[]>(11,
+				(p, q) -> p[0] != q[0] ? Double.compare(p[0], q[0]) : Double.compare(p[1], q[1]));
+		dist [a] = 0.0;
+		queue.add(new double[]{0.0, a});
+		while(!queue.isEmpty()){
+			double [] top = queue.poll();
+			int u = (int) top[1];
+			if(top[0] > dist [u]) {
+				// queued again later with a shorter distance: this entry is outdated
+				continue;
+			}
+			if(u == b) {
+				// the exit is reached by its shortest route
+				break;
+			}
+			Point pu = cluster.get(u);
+			for(int dx = -1; dx <= 1; dx++){
+				for(int dy = -1; dy <= 1; dy++){
+					for(int dz = -1; dz <= 1; dz++){
+						Integer v = index.get(getVoxelKey(pu.x + dx, pu.y + dy, pu.z + dz));
+						if(v == null || v == u)	continue;
+						double d = dist [u] + Math.sqrt(dx * dx + dy * dy + dz * dz);
+						if(d < dist [v]){
+							dist [v] = d;
+							previous [v] = u;
+							queue.add(new double[]{d, v});
+						}
+					}
+				}
+			}
+		}
+		
+		// the route, followed back from b to a, then reversed
+		ArrayList<SklPoint> route = new ArrayList<SklPoint>();
+		for(int v = b; v != -1; v = previous [v]){
+			// b not reached (the voxels are not connected; never seen on the regression images): entry and exit only
+			route.add(new SklPoint(cluster.get(v)));
+		}
+		if(b != a && previous [b] == -1){
+			// b not reached (the cluster is not connected): its two ends
+			route.add(new SklPoint(cluster.get(a)));
+		}
+		Collections.reverse(route);
+		return route;
+	}
+	
+	/**
+	 * @return the index of the voxel in @param voxels nearest to @param p, or the first voxel if p is null
+	 * 
+	 * New in V0.2.2
+	 * */
+	private int getNearestVoxel(List<Point> voxels, Point p){
+		int nearest = 0;
+		if(p == null) {
+			// only if the whole path is one junction cluster: its first voxel
+			return nearest;
+		}
+		double d, minD = Double.POSITIVE_INFINITY;
+		for(int k = 0; k < voxels.size(); k++){
+			// squared distance: the square root would not change which voxel is nearest
+			d = Math.pow(voxels.get(k).x - p.x, 2.0) + Math.pow(voxels.get(k).y - p.y, 2.0) + Math.pow(voxels.get(k).z - p.z, 2.0);
+			if(d < minD){
+				minD = d;
+				nearest = k;
+			}
+		}
+		return nearest;
+	}
+	
+	/**
+	 * One number per voxel, to look voxels up in a HashSet or HashMap (the skeleton's Point has no hashCode). Each
+	 * coordinate takes 21 bits. Since the upscaled skeleton image is typically far smaller than 2,097,152 voxels
+	 * per side, two voxels practically never share a key.
+	 * 
+	 * New in V0.2.2
+	 * */
+	private static long getVoxelKey(int x, int y, int z){
+		// a neighbour outside the image (coordinate -1) maps to 2,097,151, where no voxel lies, so it is not found
+		return ((long) (x & 0x1FFFFF) << 42) | ((long) (y & 0x1FFFFF) << 21) | (long) (z & 0x1FFFFF);
+	}
+	
 	/**
 	 * @return 3D distance between two SklPoints with coordinates (x,y,z)
 	 * @param p, SklPoint 1 (integer values for x,y,z)

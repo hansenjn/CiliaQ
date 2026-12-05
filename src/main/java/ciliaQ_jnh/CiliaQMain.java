@@ -84,6 +84,8 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	"   (2D images with an unsegmented basal-body channel: the base end of a cilium can change)\n"
 			+	" - Skeleton results with segmented basal bodies: no skeleton values under empty column headers\n"
 			+	" - Point files (_CQl.txt) of long skeletons took hours to compute; now fast, with the same values\n"
+			+	" - Branched skeletons: the point list could zigzag through junctions (bending index, centre-line\n"
+			+	"   intensities, point files and the skeleton image affected in noisy images)\n"
 			+ "\n"
 			+ "Do not pool intensity thresholds, 'compared to BG' and basal body intensities with v0.2.1 or older.\n"
 			+ "In 2D images with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
