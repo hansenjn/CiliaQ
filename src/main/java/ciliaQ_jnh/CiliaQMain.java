@@ -84,13 +84,18 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	"   (2D images with an unsegmented basal-body channel: the base end of a cilium can change)\n"
 			+	" - Skeleton results with segmented basal bodies: no skeleton values under empty column headers\n"
 			+	" - Point files (_CQl.txt) of long skeletons took hours to compute; now fast, with the same values\n"
-			+	" - Branched skeletons: the point list could zigzag through junctions (bending index, centre-line\n"
+			+	" - Branched skeletons: the point list could zigzag through junctions (bending index, center-line\n"
 			+	"   intensities, point files and the skeleton image affected in noisy images)\n"
 			+	" - Basal bodies: matched by the nearer end of the cilium's skeleton, as the dialog said\n"
 			+	"   (was: its nearest point)\n"
+			+	" - Basal-body intensities of a channel A or B that is not measured: empty cells (were 0)\n"
+			+	" - Loading settings from a kinetics file (CQ_C<n>.txt) failed for runs without skeleton analysis\n"
+			+	" - A channel number below 1 counts as a missing channel (was: an exception, or channel 1 analyzed)\n"
+			+	" - A canceled or failed CiliaQ dialog left the macro recorder off for the rest of the session\n"
+			+	" - Basal-body intensity shells: 1 and 2 micron also in images calibrated in nm or other units\n"
 			+ "\n"
 			+ "Do not pool with v0.2.1 or older: intensity thresholds, 'compared to BG', basal body intensities,\n"
-			+ "bending index and centre-line intensities; with segmented basal bodies also length and BB columns.\n"
+			+ "bending index and center-line intensities; with segmented basal bodies also length and BB columns.\n"
 			+ "In 2D images with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
 			+ "As before: do not mix skeleton results (e.g. length) with versions before v0.1.7.";
 
@@ -274,102 +279,107 @@ public void run(String arg) {
 		if (Recorder.record) {
 			/*
 			 * Deactivate recording tool, since it will not work based on how the different
-			 * settings are named in CiliaQ It will be reactivated when all Generic Dialogs
-			 * for setting selection have passed.
+			 * settings are named in CiliaQ. It is reactivated in the finally block below, however
+			 * the dialogs end (OK, Cancel, a failed settings route, an exception).
 			 */
 			record = true;
 			Recorder.record = false;
 		}
 
-		// New in v0.2.2: instead of the beta warning and the v0.2.0 notice
-		showWhatsNew();
+		boolean dialogsDone = false;
+		try{
+			// New in v0.2.2: instead of the beta warning and the v0.2.0 notice
+			showWhatsNew();
 
-		// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
-		// -------------------------GenericDialog--------------------------------------
-		// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
+			// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
+			// -------------------------GenericDialog--------------------------------------
+			// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 
-		GenericDialog gd = new GenericDialog(PLUGINNAME + " on " + System.getProperty("os.name") + " - set parameters");
-		gd.addHelp("https://github.com/hansenjn/CiliaQ#user-guide--manual");
-		//show Dialog-----------------------------------------------------------------
-		//Note: .setInsets(top, left, bottom)
-		gd.setInsets(0,0,0);	gd.addMessage(PLUGINNAME + ", Version " + PLUGINVERSION + ", \u00a9 2017 - 2026 JN Hansen", SuperHeadingFont);
-		gd.setInsets(0,0,0);	gd.addMessage("More information at https://github.com/hansenjn/CiliaQ.", InstructionsFont);
+			GenericDialog gd = new GenericDialog(PLUGINNAME + " on " + System.getProperty("os.name") + " - set parameters");
+			gd.addHelp("https://github.com/hansenjn/CiliaQ#user-guide--manual");
+			//show Dialog-----------------------------------------------------------------
+			//Note: .setInsets(top, left, bottom)
+			gd.setInsets(0,0,0);	gd.addMessage(PLUGINNAME + ", Version " + PLUGINVERSION + ", \u00a9 2017 - 2026 JN Hansen", SuperHeadingFont);
+			gd.setInsets(0,0,0);	gd.addMessage("More information at https://github.com/hansenjn/CiliaQ.", InstructionsFont);
 			
-		gd.setInsets(10,0,0);	gd.addChoice("process ", taskVariant, selectedTaskVariant);
+			gd.setInsets(10,0,0);	gd.addChoice("process ", taskVariant, selectedTaskVariant);
 		
-		gd.setInsets(10,0,0);	gd.addMessage("Calibration settings", SubHeadingFont);
-		gd.setInsets(5,0,0);	gd.addCheckbox("manually calibrate image", recalibrate);
-		gd.setInsets(0,0,0);	gd.addNumericField("    -> calibration [unit/px]: ", calibration, 4);
-		gd.setInsets(0,0,0);	gd.addNumericField("    -> voxel depth [unit/voxel]: ",  voxelDepth, 6);
-		gd.setInsets(0,0,0);	gd.addStringField("    -> calibration unit: ", calibrationDimension);
-		gd.setInsets(5,0,0);	gd.addNumericField("Time interval: [time unit]: ", timePerFrame, 2);
-		gd.setInsets(0,0,0);	gd.addChoice("Time unit: ", timeFormats, timeUnit);
+			gd.setInsets(10,0,0);	gd.addMessage("Calibration settings", SubHeadingFont);
+			gd.setInsets(5,0,0);	gd.addCheckbox("manually calibrate image", recalibrate);
+			gd.setInsets(0,0,0);	gd.addNumericField("    -> calibration [unit/px]: ", calibration, 4);
+			gd.setInsets(0,0,0);	gd.addNumericField("    -> voxel depth [unit/voxel]: ",  voxelDepth, 6);
+			gd.setInsets(0,0,0);	gd.addStringField("    -> calibration unit: ", calibrationDimension);
+			gd.setInsets(5,0,0);	gd.addNumericField("Time interval: [time unit]: ", timePerFrame, 2);
+			gd.setInsets(0,0,0);	gd.addChoice("Time unit: ", timeFormats, timeUnit);
 		
-		gd.setInsets(10,0,0);	gd.addMessage("Detection settings", SubHeadingFont);
-		gd.setInsets(10,0,0);	gd.addChoice("Preferences: ", settingsMethod, selectedSettingsVariant);
-		gd.setInsets(0,0,0);	gd.addMessage("Note: You may only load preferences from files generated by CiliaQ version v0.0.6 or higher.", InstructionsFont);
+			gd.setInsets(10,0,0);	gd.addMessage("Detection settings", SubHeadingFont);
+			gd.setInsets(10,0,0);	gd.addChoice("Preferences: ", settingsMethod, selectedSettingsVariant);
+			gd.setInsets(0,0,0);	gd.addMessage("Note: You may only load preferences from files generated by CiliaQ version v0.0.6 or higher.", InstructionsFont);
 			
-		gd.setInsets(10,0,0);	gd.addMessage("Output settings", SubHeadingFont);
-		gd.setInsets(0,0,0);	gd.addCheckbox("save date in output file names", saveDate);
-		gd.setInsets(0,0,0);	gd.addCheckbox("save result image for each individual cilium", saveSingleCiliaTifs);
-		gd.setInsets(0,0,0);	gd.addCheckbox("save 3D visualizations for each individual cilium", saveSingleCilia3DImages);
-		gd.setInsets(0,0,0);	gd.addCheckbox("save 3D visualizations for whole image", saveOverview3DImages);
-		gd.setInsets(0,0,0);	gd.addChoice("output number format", nrFormats, nrFormats[0]);
-		gd.showDialog();
-		//show Dialog-----------------------------------------------------------------
+			gd.setInsets(10,0,0);	gd.addMessage("Output settings", SubHeadingFont);
+			gd.setInsets(0,0,0);	gd.addCheckbox("save date in output file names", saveDate);
+			gd.setInsets(0,0,0);	gd.addCheckbox("save result image for each individual cilium", saveSingleCiliaTifs);
+			gd.setInsets(0,0,0);	gd.addCheckbox("save 3D visualizations for each individual cilium", saveSingleCilia3DImages);
+			gd.setInsets(0,0,0);	gd.addCheckbox("save 3D visualizations for whole image", saveOverview3DImages);
+			gd.setInsets(0,0,0);	gd.addChoice("output number format", nrFormats, nrFormats[0]);
+			gd.showDialog();
+			//show Dialog-----------------------------------------------------------------
 
-		//read and process variables--------------------------------------------------	
-		selectedTaskVariant = gd.getNextChoice();
+			//read and process variables--------------------------------------------------	
+			selectedTaskVariant = gd.getNextChoice();
 			
-		recalibrate = gd.getNextBoolean();
-		calibration = (double) gd.getNextNumber();
-		voxelDepth = (double) gd.getNextNumber();
-		calibrationDimension = gd.getNextString();
-		timePerFrame = (double) gd.getNextNumber();
-		if(timePerFrame==0.0){
-			timePerFrame=1.0;
-		}
-		timeUnit = gd.getNextChoice();
+			recalibrate = gd.getNextBoolean();
+			calibration = (double) gd.getNextNumber();
+			voxelDepth = (double) gd.getNextNumber();
+			calibrationDimension = gd.getNextString();
+			timePerFrame = (double) gd.getNextNumber();
+			if(timePerFrame==0.0){
+				timePerFrame=1.0;
+			}
+			timeUnit = gd.getNextChoice();
 		
-		selectedSettingsVariant = gd.getNextChoice();
+			selectedSettingsVariant = gd.getNextChoice();
 		
-		saveDate = gd.getNextBoolean();
-		saveSingleCiliaTifs = gd.getNextBoolean();
-		saveSingleCilia3DImages = gd.getNextBoolean();
-		saveOverview3DImages = gd.getNextBoolean();
+			saveDate = gd.getNextBoolean();
+			saveSingleCiliaTifs = gd.getNextBoolean();
+			saveSingleCilia3DImages = gd.getNextBoolean();
+			saveOverview3DImages = gd.getNextBoolean();
 		
-		ChosenNumberFormat = gd.getNextChoice();
-		if(ChosenNumberFormat.equals(nrFormats[0])){ //US-Format
-			dformat6.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
-			dformat3.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
-			dformat0.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
-		}else if (ChosenNumberFormat.equals(nrFormats[1])){
-			dformat6.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.GERMANY));
-			dformat3.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.GERMANY));
-			dformat0.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.GERMANY));
-		}	
-		//read and process variables--------------------------------------------------
-		if (gd.wasCanceled()) return;
+			ChosenNumberFormat = gd.getNextChoice();
+			if(ChosenNumberFormat.equals(nrFormats[0])){ //US-Format
+				dformat6.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
+				dformat3.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
+				dformat0.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.US));
+			}else if (ChosenNumberFormat.equals(nrFormats[1])){
+				dformat6.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.GERMANY));
+				dformat3.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.GERMANY));
+				dformat0.setDecimalFormatSymbols(new DecimalFormatSymbols(Locale.GERMANY));
+			}	
+			//read and process variables--------------------------------------------------
+			if (gd.wasCanceled()) return;
 		
-		// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
-		// ---------------------end-GenericDialog-end----------------------------------
-		// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
+			// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
+			// ---------------------end-GenericDialog-end----------------------------------
+			// &&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&&
 
-		// LOAD SETTINGS FOR DETECTION
-		if(selectedSettingsVariant.equals(settingsMethod [0])){
-			if(!enterSettings()) {
+			// LOAD SETTINGS FOR DETECTION
+			if(selectedSettingsVariant.equals(settingsMethod [0])){
+				if(!enterSettings()) {
+					return;
+				}
+			}else if(!importSettings()) {
+				IJ.error("Preferences were not completely loaded ...");
 				return;
 			}
-		}else if(!importSettings()) {
-			IJ.error("Preferences were not completely loaded ...");
-			return;
-		}
-	
-		if (record) {
-			/*
-			 * Reactivate recording.
-			 */
-			Recorder.record = true;
+			dialogsDone = true;
+		}finally{
+			if (record) {	// switched off above for the dialogs
+				if (!dialogsDone && Recorder.getInstance() != null) {
+					// canceled or failed: no bare run("CiliaQ ...") line for the menu command
+					Recorder.setCommand(null);
+				}
+				Recorder.record = true;
+			}
 		}
 	}
 
@@ -650,32 +660,33 @@ public void run(String arg) {
 						+ "], this image is in [" + calibrationDimension + "]: they are used as numbers, not converted (join gap,"
 						+ " max tracking distance, reference distance).", ProgressReporter.NOTIFICATION);
 			}
-			if(channelReconstruction>imp.getNChannels()){
-				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": reconstruction channel does not exist - analysis cancelled!", ProgressReporter.ERROR);
+			// a channel number below 1 counts as one that does not exist, as one above the channel count
+			if(channelReconstruction < 1 || channelReconstruction > imp.getNChannels()){
+				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": reconstruction channel does not exist - analysis canceled!", ProgressReporter.ERROR);
 				break running;
 			}
-			if(segmentedBB && basalStainC>imp.getNChannels()){
-				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": basal body channel does not exist - analysis cancelled!", ProgressReporter.ERROR);
+			if(segmentedBB && (basalStainC < 1 || basalStainC > imp.getNChannels())){
+				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": basal body channel does not exist - analysis canceled!", ProgressReporter.ERROR);
 				break running;
 			}
 			if(segmentedBB && allForeground(imp, basalStainC)){
 				// v0.2.2: e.g. an intensity channel chosen as the segmented one (v0.2.1 stopped the run)
 				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": basal body channel " + basalStainC + " is not segmented"
-						+ " (every voxel is foreground) - analysis cancelled! Check the basal body channel in the settings.", ProgressReporter.ERROR);
+						+ " (every voxel is foreground) - analysis canceled! Check the basal body channel in the settings.", ProgressReporter.ERROR);
 				break running;
 			}
 			boolean measureC2local = measureC2;
-			if(measureC2 && channelC2>imp.getNChannels()){
+			if(measureC2 && (channelC2 < 1 || channelC2 > imp.getNChannels())){
 				measureC2local = false;
 				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": channel A does not exist - skipped channel A parameters!", ProgressReporter.NOTIFICATION);
 			}
 			boolean measureC3local = measureC3;
-			if(measureC3 && channelC3>imp.getNChannels()){
+			if(measureC3 && (channelC3 < 1 || channelC3 > imp.getNChannels())){
 				measureC3local = false;
 				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": channel B does not exist - skipped channel B parameters!", ProgressReporter.NOTIFICATION);				
 			}
 			boolean measureBasalLocal = measureBasal;
-			if(measureBasalLocal && basalStainC>imp.getNChannels()){
+			if(measureBasalLocal && (basalStainC < 1 || basalStainC > imp.getNChannels())){
 				measureBasalLocal = false;
 				progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": basal channel does not exist - skipped basal channel-based processing!", ProgressReporter.NOTIFICATION);
 			}
@@ -2286,7 +2297,7 @@ private void labelSplitNotes(ArrayList<ArrayList<CellPoint>> particles, ArrayLis
 				+ " may get no length or profiles in those frames. Raise the join gap to bridge them.", ProgressReporter.NOTIFICATION);
 	}else{
 		// joining off: each piece becomes its own cilium (single frame, linear assignment); the join gap would join them
-		progress.notifyMessageWithTaskNr(nSplit + " label(s) lie in several pieces and are analysed as separate cilia"
+		progress.notifyMessageWithTaskNr(nSplit + " label(s) lie in several pieces and are analyzed as separate cilia"
 				+ " (e.g. CiliaQ Preparator's ridge detection splits a filament where another passes over it). To join"
 				+ " them, set 'Join pieces closer than' (e.g. 20 in a micron-calibrated image).", ProgressReporter.NOTIFICATION);
 	}
@@ -3821,7 +3832,8 @@ private int addBasalBodiesAcrossTime(ArrayList<TimelapseCilium> timelapseCilia,
 				ciliumFrames[c].set(cil.t);
 		}
 	}
-	boolean byLabel = timelapseTrackingSelection.equals(timelapseTrackingOptions[2]);
+	// as byLabelLinks: without label mode the cilia were connected by overlap, so the label rule does not apply
+	boolean byLabel = timelapseTrackingSelection.equals(timelapseTrackingOptions[2]) && labelModeCilia;
 	for (int t = 0; t < bbParticles.size(); t++) {
 		for (int b = 0; b < bbParticles.get(t).size(); b++) {
 			if (bbObject[t][b] < 0) {
@@ -4697,12 +4709,13 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbY * calibration);
 		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilia.get(i).bbZ * voxelDepth);
 
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbCenterIntensityC2);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius1C2);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius2C2);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbCenterIntensityC3);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius1C3);
-		appendTxt += "	"; if(segmentedBB && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius2C3);
+		// the basal-body intensities of A and B are measured only for a channel that is measured (empty otherwise, as every A / B cell)
+		appendTxt += "	"; if(segmentedBB && measureC2local && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbCenterIntensityC2);
+		appendTxt += "	"; if(segmentedBB && measureC2local && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius1C2);
+		appendTxt += "	"; if(segmentedBB && measureC2local && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius2C2);
+		appendTxt += "	"; if(segmentedBB && measureC3local && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbCenterIntensityC3);
+		appendTxt += "	"; if(segmentedBB && measureC3local && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius1C3);
+		appendTxt += "	"; if(segmentedBB && measureC3local && cilia.get(i).bbAvailable) appendTxt += fmt6(cilia.get(i).bbIntensityRadius2C3);
 				
 		appendTxt = name + appendTxt;
 		tw1.append(""+appendTxt);
@@ -5254,12 +5267,13 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbYAvg * calibration);
 		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += dformat6.format(timelapseCilia.get(i).bbZAvg * voxelDepth);
 		
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbCenterIntensityC2Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius1C2Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius2C2Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbCenterIntensityC3Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius1C3Avg);
-		appendTxt += "	"; if(segmentedBB && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius2C3Avg);
+		// the basal-body intensities of A and B are measured only for a channel that is measured (empty otherwise, as every A / B cell)
+		appendTxt += "	"; if(segmentedBB && measureC2local && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbCenterIntensityC2Avg);
+		appendTxt += "	"; if(segmentedBB && measureC2local && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius1C2Avg);
+		appendTxt += "	"; if(segmentedBB && measureC2local && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius2C2Avg);
+		appendTxt += "	"; if(segmentedBB && measureC3local && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbCenterIntensityC3Avg);
+		appendTxt += "	"; if(segmentedBB && measureC3local && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius1C3Avg);
+		appendTxt += "	"; if(segmentedBB && measureC3local && timelapseCilia.get(i).bbAvailable) appendTxt += fmt6(timelapseCilia.get(i).bbIntensityRadius2C3Avg);
 		
 		// New in v0.2.2: the frames each average rests on
 		appendTxt += "	" + dformat0.format(timelapseCilia.get(i).framesWithCilium);
@@ -5603,12 +5617,13 @@ public void saveIndividualCiliumKinetics(TimelapseCilium cilium, String ciliumID
 		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbY * calibration);
 		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += dformat6.format(cilium.cilia.get(i).bbZ * voxelDepth);
 
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbCenterIntensityC2);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius1C2);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius2C2);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbCenterIntensityC3);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius1C3);
-		appendTxt += "	"; if(segmentedBB && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius2C3);
+		// the basal-body intensities of A and B are measured only for a channel that is measured (empty otherwise, as every A / B cell)
+		appendTxt += "	"; if(segmentedBB && measureC2local && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbCenterIntensityC2);
+		appendTxt += "	"; if(segmentedBB && measureC2local && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius1C2);
+		appendTxt += "	"; if(segmentedBB && measureC2local && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius2C2);
+		appendTxt += "	"; if(segmentedBB && measureC3local && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbCenterIntensityC3);
+		appendTxt += "	"; if(segmentedBB && measureC3local && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius1C3);
+		appendTxt += "	"; if(segmentedBB && measureC3local && cilium.cilia.get(i).bbAvailable) appendTxt += fmt6(cilium.cilia.get(i).bbIntensityRadius2C3);
 		tw1.append(""+appendTxt);
 		
 		appendTxt = name + appendTxt;
@@ -6639,13 +6654,35 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					+ " reconstruction channel will report that constant and means nothing."
 					+ where, ProgressReporter.NOTIFICATION);
 		}
+		
+		/*
+		 * Check 4: channel A or B holds exactly ONE non-zero value (a mask, e.g. a segmented channel): its intensity
+		 * columns then report that constant, and its "compared to BG" columns carry no information (the threshold is
+		 * that value when the mask has voxels outside the cilia, else 0).
+		 */
+		for(int k = 0; k < 2; k++){
+			boolean measureK = k == 0 ? measureC2 : measureC3;
+			int chK = k == 0 ? channelC2 : channelC3;
+			if(!measureK || chK < 1 || chK > imp.getNChannels()) {
+				continue;
+			}
+			double singleK = singleNonZeroValue(imp, chK);
+			if(!Double.isNaN(singleK)){
+				String valueK = singleK == Math.rint(singleK) ? String.valueOf((long) singleK) : String.valueOf(singleK);	// as Fiji shows it
+				progress.notifyMessage("Channel " + (k == 0 ? "A" : "B") + " (" + chK + ") holds a single non-zero value (" + valueK
+						+ "), so it is a mask, not intensities: its intensity columns report that constant, and its"
+						+ " \"compared to BG\" columns carry no information." + where, ProgressReporter.NOTIFICATION);
+			}
+		}
 	}
 
 	/** 
-	 * True if two channels are pixel-identical across every slice and frame.
+	 * True if two channels are pixel-identical across every slice and frame and hold a voxel other than 0. Two empty
+	 * channels give false: segmentation did not "remove nothing" there, and an empty channel gets its own error.
 	 * New in v0.2.2
 	 * */
 	boolean channelsIdentical(ImagePlus imp, int cA, int cB){
+		boolean anyNonZero = false;
 		for(int z = 1; z <= imp.getNSlices(); z++){
 			for(int f = 1; f <= imp.getNFrames(); f++){
 				ImageProcessor a = imp.getStack().getProcessor(imp.getStackIndex(cA, z, f));
@@ -6655,10 +6692,13 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					if(a.getf(i) != b.getf(i)){
 						return false;
 					}
+					if(!anyNonZero && a.getf(i) != 0f){
+						anyNonZero = true;
+					}
 				}
 			}
 		}
-		return true;
+		return anyNonZero;
 	}
 
 	/**
@@ -6763,7 +6803,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				" (File " + name + ", Dir: " + dir + ")", progress);
 		if (!labelModeCilia && nConst >= 3 && 2 * nConst >= nCiliaMin2 && constValues.size() >= 2) {
 			progress.notifyMessage("Label image without label mode? Most cilia hold one constant value each, and the"
-					+ " values differ between cilia - the pattern of a label image (one value per object) analysed without"
+					+ " values differ between cilia - the pattern of a label image (one value per object) analyzed without"
 					+ " label mode: touching cilia merge and label values are reported as intensities. If this is a label"
 					+ " image, re-run with 'Contains labels' checked under Cilia (macro: label-mode-cilia)."
 					+ " (File " + name + ", Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
@@ -7261,7 +7301,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 							line = br.readLine();
 							if((line.contains("# of found skeletons (quality parameter)") && line.contains("# branches (quality parameter)"))) {
 								skeletonize = true;
-							}else if(line.contains("ID	x")){
+							}else if(line.contains("ID	x") || line.contains("ID	time	x")){	// _CQ.txt, or a kinetics file (CQ_C<n>.txt)
 								skeletonize = false;
 							}else {
 								IJ.error("Reading problem"); break reading;
