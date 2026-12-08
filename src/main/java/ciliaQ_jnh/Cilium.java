@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.PriorityQueue;
 
 import ciliaQ_skeleton_analysis.AnalyzeSkeleton_;
@@ -43,6 +44,7 @@ import ciliaQ_skeletonize3D.Skeletonize3D_;
 import ij.IJ;
 import ij.ImagePlus;
 import ij.measure.Calibration;
+import ij.process.FloatPolygon;
 
 class Cilium{
 	boolean excluded = false;
@@ -246,7 +248,7 @@ class Cilium{
 		}	
 		
 		//Determine maximum span
-		calculateMaximumSpan();		// NEW in v0.2.2
+		calculateMaximumSpan(ciliaPoints);		// NEW in v0.2.2
 		
 		for(int i = 0; i < voxels; i++){
 			SDCiliumIntensity += Math.pow(points [i][3] - averageCiliumIntensity, 2.0);			
@@ -1078,51 +1080,95 @@ class Cilium{
 		values = null;
 	}	
 	
-	/** 
-	 *  NEW in Version v0.2.2
+	/**  
+	 *  Maximum span: the largest Euclidean distance between any two voxel of this cilium,
+	 *  in calibrated units (the 3D Feret diameter of the voxel-centre set).
+	 *
+	 *  The farthest pair lies on corners of the object's convex hull. Each corner is the first or the last voxel of
+	 *  its row in x (same y and z) and a corner of the convex hull of its plane. So per plane, the row ends are
+	 *  reduced to the corners of their convex hull (ImageJ's FloatPolygon.getConvexHull), and only these corners
+	 *  are compared in pairs.
 	 *  
-	 *  Maximum span: the largest Euclidean distance between any two voxel of this
-	 *  cilium, in calibrated units (the 3D Feret diameter of the voxel-centre set).
+	 *  The convex-hull method was implemented for speed. Comparing all voxels took 26 s for a ball of 113,081 voxels,
+	 *  whereas this convex-hull-based implementation took below a second for a million voxels.
 	 *
-	 *  Iterates all voxels rather than only surface voxels, so the result never depends on
-	 *  how "surface" is defined -- points[i][4] is 0.0 for a voxel whose faces are all
-	 *  covered, and an object touching the image border is a case worth not having to reason
-	 *  about here.
+	 *  The bounding-box test skips corners that cannot beat the best pair: if the farthest corner of the object's
+	 *  bounding box is no farther from corner i than the best pair already found, no partner j can beat it either.
+	 *  This further speeds-up the process.
 	 *
-	 *  The bounding-box test prunes hard on solid objects: if the farthest corner of the
-	 *  object's bounding box is no farther from voxel i than the best pair already found,
-	 *  then no partner j can beat it either, so i is skipped entirely. Measured on a solid
-	 *  blob of 10285 points it evaluates 0.53 % of the pairs (278k instead of 52.9M).
+	 *	NEW in Version v0.2.2
 	 *
-	 *  Note this is another reason to iterate all voxels rather than surface voxels only:
-	 *  interior voxels are exactly the ones the bound discards, whereas a surface-only set
-	 *  is a shell, and a shell is the one shape that defeats the prune entirely.
+	 *  @param ciliaPoints	the voxels of the cilium, in pixel coordinates	 *  
 	 *  */
-	private void calculateMaximumSpan(){
+	private void calculateMaximumSpan(ArrayList<CellPoint> ciliaPoints){
+		// Per plane (z) and row (y): the smallest and the largest x
+		HashMap<Integer, HashMap<Integer, int []>> planes = new HashMap<Integer, HashMap<Integer, int []>>();
+		for(CellPoint p : ciliaPoints){
+			HashMap<Integer, int []> rows = planes.get(p.z);
+			if(rows == null){
+				rows = new HashMap<Integer, int []>();
+				planes.put(p.z, rows);
+			}
+			int [] ends = rows.get(p.y);
+			if(ends == null){
+				rows.put(p.y, new int [] {p.x, p.x});
+			}else{
+				if(p.x < ends [0])	ends [0] = p.x;
+				if(p.x > ends [1])	ends [1] = p.x;
+			}
+		}
+
+		// Per plane: the corners of the convex hull of its row ends, calibrated as points [][]
+		ArrayList<double []> corners = new ArrayList<double []>();
+		for(Map.Entry<Integer, HashMap<Integer, int []>> plane : planes.entrySet()){
+			float [] xs = new float [2 * plane.getValue().size()], ys = new float [xs.length];
+			int n = 0;
+			for(Map.Entry<Integer, int []> row : plane.getValue().entrySet()){
+				int [] ends = row.getValue();
+				xs [n] = ends [0];	ys [n] = row.getKey();	n++;
+				if(ends [1] != ends [0]){
+					xs [n] = ends [1];	ys [n] = row.getKey();	n++;
+				}
+			}
+			FloatPolygon hull = new FloatPolygon(xs, ys, n);
+			if(n >= 3) {
+				hull = hull.getConvexHull();	// one or two points are their own corners
+			}
+			for(int k = 0; k < hull.npoints; k++){
+				corners.add(new double [] {hull.xpoints [k] * calibration,
+						hull.ypoints [k] * calibration,
+						plane.getKey() * voxelDepth});
+			}
+		}
+
 		double bestSq = 0.0;
 
-		// Bounding box in calibrated units. xMin..zMax are in pixels, points[][] is calibrated.
+		// Bounding box in calibrated units. xMin..zMax are in pixels, the corners are calibrated.
 		double bx0 = xMin * calibration, bx1 = xMax * calibration;
 		double by0 = yMin * calibration, by1 = yMax * calibration;
 		double bz0 = zMin * voxelDepth,  bz1 = zMax * voxelDepth;
 
-		for(int i = 0; i < voxels; i++){
-			double xi = points [i][0], yi = points [i][1], zi = points [i][2];
+		for(int i = 0; i < corners.size(); i++){
+			double xi = corners.get(i) [0], yi = corners.get(i) [1], zi = corners.get(i) [2];
 
 			// Computes the distance to the farthest possible corner of the bounding box
 			double bdx = Math.max(Math.abs(xi - bx0), Math.abs(xi - bx1));
 			double bdy = Math.max(Math.abs(yi - by0), Math.abs(yi - by1));
 			double bdz = Math.max(Math.abs(zi - bz0), Math.abs(zi - bz1));
-			
-			// skip calculation-intensive loop for distances that are too short for sure given distance to bounding box corner
-			if(bdx*bdx + bdy*bdy + bdz*bdz <= bestSq)	continue;
 
-			for(int j = i+1; j < voxels; j++){
-				double dx = xi - points [j][0];
-				double dy = yi - points [j][1];
-				double dz = zi - points [j][2];
+			// skip calculation-intensive loop for distances that are too short for sure given distance to bounding box corner
+			if(bdx*bdx + bdy*bdy + bdz*bdz <= bestSq) {
+				continue;
+			}
+
+			for(int j = i+1; j < corners.size(); j++){
+				double dx = xi - corners.get(j) [0];
+				double dy = yi - corners.get(j) [1];
+				double dz = zi - corners.get(j) [2];
 				double sq = dx*dx + dy*dy + dz*dz;
-				if(sq > bestSq)	bestSq = sq;
+				if(sq > bestSq) {
+					bestSq = sq;
+				}
 			}
 		}
 

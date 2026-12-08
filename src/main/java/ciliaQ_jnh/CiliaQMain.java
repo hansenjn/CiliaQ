@@ -93,10 +93,13 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	" - A channel number below 1 counts as a missing channel (was: an exception, or channel 1 analyzed)\n"
 			+	" - A canceled or failed CiliaQ dialog left the macro recorder off for the rest of the session\n"
 			+	" - Basal-body intensity shells: 1 and 2 micron also in images calibrated in nm or other units\n"
+			+	" - Maximum span: measured now (was empty, or invalid negative values in time-lapse averages)\n"
+			+	" - Loading a corrupted settings file stopped with a Java exception; now a clear error\n"
 			+ "\n"
 			+ "Do not pool with v0.2.1 or older: intensity thresholds, 'compared to BG', basal body intensities,\n"
-			+ "bending index and center-line intensities; with segmented basal bodies also length and BB columns.\n"
-			+ "In 2D images with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
+			+ "bending index and center-line intensities; with segmented basal bodies also length, orientation\n"
+			+ "and BB columns. In 2D images with an unsegmented basal-body channel, also orientation and profile\n"
+			+ "order can differ.\n"
 			+ "As before: do not mix skeleton results (e.g. length) with versions before v0.1.7.";
 
 
@@ -217,6 +220,14 @@ public class CiliaQMain implements PlugIn, Measurements {
 	/**	New in v0.2.2: the macro keys that were missing (or empty) and got their default, key -> default, in reading
 	 *	order (readSettingsFromMacroString; named for each image, see the task loop in run()). */
 	LinkedHashMap<String, String> macroDefaults = new LinkedHashMap<String, String>();
+	
+	/**	New in v0.2.2: The macro values that are not numbers and got their default, key -> "value -> default" (macroDouble; named
+	 *	for each image with the defaults). */
+	LinkedHashMap<String, String> macroInvalid = new LinkedHashMap<String, String>();
+	
+	/**	New in v0.2.2: The macro keys that matter only for time-lapses: not named for an image with one frame. */
+	static final java.util.List<String> TIMELAPSE_MACRO_KEYS = Arrays.asList("tl-tracking", "max-tracking-distance",
+			"max-frame-gap", "time-interval", "time-unit");
 
 	/**	New in v0.2.2: the unit of a loaded settings file's distances (its calibration line),
 	 *	null otherwise; each image compares it with its own unit (no conversion). */
@@ -536,17 +547,6 @@ public void run(String arg) {
 				+ " (File " + name[task] + ", Dir: " + dir[task] + ")", ProgressReporter.NOTIFICATION);
 	}
 
-	if(!macroDefaults.isEmpty()){
-		// New in v0.2.2: the macro keys that got their default, once per image
-		String used = "";
-		for(Map.Entry<String, String> e : macroDefaults.entrySet()){
-			used += (used.isEmpty() ? "" : ", ") + e.getKey() + "="
-					+ (e.getValue().contains(" ") ? "[" + e.getValue() + "]" : e.getValue());
-		}
-		progress.notifyMessage("The macro does not set these keys, so their defaults were used: " + used + "."
-				+ " (File " + name[task] + ", Dir: " + dir[task] + ")", ProgressReporter.NOTIFICATION);
-	}
-	
 	String logPrefix = null;	// New in v0.2.2: <dir><name>_CQ[_<date>], as filePrefix below
 	running: while(continueProcessing){
 		Date startDate = new Date();
@@ -583,7 +583,32 @@ public void run(String arg) {
 						+ " is no image - could not be processed!", ProgressReporter.ERROR);
 				break running;
 			}
-			
+				
+			/* Name the macro keys that got their default or whose value is not a number, once per image;
+			 * the time-lapse keys only for time-lapses*/
+			if(!macroDefaults.isEmpty() || !macroInvalid.isEmpty()){
+				String used = "", invalid = "";
+				for(Map.Entry<String, String> e : macroDefaults.entrySet()){
+					if(imp.getNFrames() > 1 || !TIMELAPSE_MACRO_KEYS.contains(e.getKey())){
+						used += (used.isEmpty() ? "" : ", ") + e.getKey() + "="
+								+ (e.getValue().contains(" ") ? "[" + e.getValue() + "]" : e.getValue());
+					}
+				}
+				for(Map.Entry<String, String> e : macroInvalid.entrySet()){
+					if(imp.getNFrames() > 1 || !TIMELAPSE_MACRO_KEYS.contains(e.getKey())){
+						invalid += (invalid.isEmpty() ? "" : ", ") + e.getKey() + "=" + e.getValue();
+					}
+				}
+				if(!used.isEmpty()){
+					progress.notifyMessage("The macro does not set these keys, so their defaults were used: " + used + "."
+							+ " (File " + name[task] + ", Dir: " + dir[task] + ")", ProgressReporter.NOTIFICATION);
+				}
+				if(!invalid.isEmpty()){
+					progress.notifyMessage("These macro values are not numbers, so their defaults were used: " + invalid + "."
+							+ " (File " + name[task] + ", Dir: " + dir[task] + ")", ProgressReporter.NOTIFICATION);
+				}
+			}
+		
 		//Calibrate
 			imp.hide();
 			double pixelWidth = imp.getCalibration().pixelWidth;
@@ -2176,9 +2201,11 @@ private int mergeByRoots(ArrayList<ArrayList<CellPoint>> particles, ArrayList<Do
  *	fewer than minSize voxels. Frames where it is absent do not count. In a single-frame image: an object below the
  *	minimum size is removed.
  *
- *	Applied after joining and linking, so a cilium is judged by all its pieces together: a cilium that a gappy stain
- *	splits into pieces each below the minimum size is kept when the joined cilium is large enough.
+ *	Applied after joining and linking, so a cilium is judged by all its pieces together: a piece below the minimum
+ *	size is kept when it was joined to a piece at or above it. Two pieces that are both below the minimum size do
+ *	not join (joinParticles), so a cilium that a gappy stain splits into such pieces only is removed.
  *
+
  *	The rule removes the whole object, also when only one frame is too small: e.g. a speck that links to a cilium where
  *	the cilium is missing (within the frame gap) removes that cilium from the results.
  *
@@ -6907,11 +6934,11 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 		boolean versionOlderThanV014 = false;
 		boolean versionOlderThanV022 = false;
 		String tempString;
+		String line = "";	// the line being read; named in the error if the file is corrupted
 		IJ.log("READING PREFERENCES:");
 		try {
 			FileReader fr = new FileReader(settingsFile);
 			BufferedReader br = new BufferedReader(fr);
-			String line = "";							
 			reading: while(true){
 				try{
 					line = br.readLine();
@@ -7380,10 +7407,16 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			br.close();
 			fr.close();
 		}catch (IOException e) {
-			IJ.error("Problem with loading preferences - code rp00");
+			IJ.error("Problem with loading preferences - code rp00 (IOException).");
 			e.printStackTrace();
 			return false;
-		}
+		}catch (NumberFormatException | NullPointerException | IndexOutOfBoundsException e) {
+			// a value that is not a number, a file that ends inside the settings block, a line cut short
+			IJ.error("The settings file " + settingsFile.getName() + " is corrupted or incomplete: "
+					+ (line == null ? "it ends inside the settings block" : "the line '" + line.trim() + "' could not be read")
+					+ ". The settings were not loaded.");
+			e.printStackTrace();	// a programming error, not a damaged file, still leaves a trace
+			return false;		}
 		if(readPrefs && readToEnd) {
 			return true;
 		}else {
@@ -8058,7 +8091,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	}
 
 	/**
-	 * Numeric macro option. Returns fallback and warns if absent or unparseable.
+	 * Numeric macro option. Returns fallback and warns if absent or unparseable;
+	 * both are named for each image (macroDefaults, macroInvalid).
 	 * Added in version v0.2.2
 	 */
 	private double macroDouble(String options, String key, double fallback, boolean logDetection) {
@@ -8074,13 +8108,17 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 		} catch (NumberFormatException e) {
 			IJ.log("CiliaQ WARNING: macro option '" + key + "' is not a number ('" + raw + "'); using " + fallback
 					+ ".");
+			macroInvalid.put(key, raw + " -> " + plainNumber(fallback));
 			return fallback;
 		}
 	}
 
 	/**
-	 * Choice macro option, matched exactly against the allowed values. Added in
-	 * version v0.2.2
+	 * Choice macro option, matched exactly against the allowed values. Absent or empty: the fallback is named for
+	 * each image. A value that is not one of them gives an error that lists the valid values, which also stops a
+	 * running macro (IJ.error aborts it).
+	 * 
+	 * Added in version v0.2.2
 	 */
 	private String macroChoice(String options, String key, String[] choices, String fallback) {
 		String raw = macroValue(options, key);
