@@ -53,6 +53,7 @@ class Cilium{
 	Calibration cal;
 	double calibration, voxelDepth;
 	double skeletonBridgeGap = 0.0;	// Bridge skeleton pieces within this gap (calibrated unit); 0 = no bridges
+	double skeletonSmoothing = 0.0;	// Smooth the skeleton path over this arc length (calibrated unit); 0 = not smoothed
 	int skeletonBridges = 0;		// The number of bridges drawn into this cilium's skeleton
 	int bitDepth;
 		
@@ -131,18 +132,20 @@ class Cilium{
 			int channelReconstruction, double gXY, double gZ, double intensityThresholds [], ProgressReporter progress,
 			boolean skeletonize){
 		this(ciliaPoints, imp, measureC2, channel2, measureC3, channel3, measureBasalBody, channelBasalBody,
-				channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, 0.0);
+				channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, 0.0, 0.0);
 	}
 
 	/**
 	 * New in v0.2.2: as above; skeletonBridgeGap above 0 bridges the pieces of the skeleton across gaps of the object
-	 * up to that gap (calibrated unit), see bridgeSkeletonPieces.
+	 * up to that gap (calibrated unit), see bridgeSkeletonPieces; skeletonSmoothing above 0 smooths the skeleton path
+	 * over that arc length (calibrated unit), see smoothPath.
 	 */
 	public Cilium(ArrayList<CellPoint> ciliaPoints, ImagePlus imp,
 			boolean measureC2, int channel2, boolean measureC3, int channel3, boolean measureBasalBody, int channelBasalBody,
 			int channelReconstruction, double gXY, double gZ, double intensityThresholds [], ProgressReporter progress,
-			boolean skeletonize, double skeletonBridgeGap){
+			boolean skeletonize, double skeletonBridgeGap, double skeletonSmoothing){
 		this.skeletonBridgeGap = skeletonBridgeGap;
+		this.skeletonSmoothing = skeletonSmoothing;
 		ciliumAvailable = true;
 		
 		bitDepth = imp.getBitDepth();
@@ -581,12 +584,52 @@ class Cilium{
 			
 			//From v0.1.6 on, for simplicity, this command gives the coordinates matching to the original image
 			sklPointList = getSortedList(shortestPath, sklRes, measureBasalBody, basalBodyC, imp, progress, particleImp, gXY, gZ);
+			if(skeletonSmoothing > 0.0 && sklPointList != null) {
+				sklPointList = smoothPath(sklPointList, skeletonSmoothing);
+			}
 		}
 		
 		determineSkeletonParameters(imp, measureC2, channel2, measureC3, channel3, channelReconstruction, sklRes);
 		
 		particleImp.changes = false;
 		particleImp.close();
+	}
+	
+	/**
+	 * The skeleton path smoothed by a moving average over the arc length window
+	 * (window / 2 on each side, narrower near the ends, so the first and the last
+	 * point stay in place).
+	 *
+	 * New in V0.2.2
+	 *
+	 * @param list	the path's points in order, calibrated
+	 * @param window	the arc length to average over (calibrated unit)
+	 */
+	private ArrayList<SklPoint> smoothPath(ArrayList<SklPoint> list, double window){
+		int n = list.size();
+		if(n < 3) {
+			return list;
+		}
+		double [] arclength = new double [n];
+		for(int i = 1; i < n; i++) {
+			arclength [i] = arclength [i-1] + getDistance(list.get(i), list.get(i-1));
+		}
+		
+		ArrayList<SklPoint> out = new ArrayList<SklPoint>(n);
+		for(int i = 0; i < n; i++){
+			double half = Math.min(window / 2.0, Math.min(arclength [i], arclength [n-1] - arclength [i]));	// as far on both sides
+			int a = i, b = i;
+			while(a > 0 && arclength [i] - arclength [a-1] <= half)	a--;
+			while(b < n-1 && arclength [b+1] - arclength [i] <= half)	b++;
+			double x = 0.0, y = 0.0, z = 0.0;
+			for(int j = a; j <= b; j++){
+				x += list.get(j).x;
+				y += list.get(j).y;
+				z += list.get(j).z;
+			}
+			out.add(new SklPoint(x / (b - a + 1), y / (b - a + 1), z / (b - a + 1)));
+		}
+		return out;
 	}
 	
 	private boolean determineSkeletonParameters(ImagePlus imp,
@@ -651,7 +694,9 @@ class Cilium{
 			}
 			branches += sBranches [largestSklID];
 			treeLength += sAvBrL[largestSklID] * sBranches[largestSklID];
-			largestShortestPathOfLargest += lst.get(largestSklID);
+			
+			// if smoothed: the length of the smoothed path (the skeleton analysis measured the voxel steps of the upscaled path)
+			largestShortestPathOfLargest += skeletonSmoothing > 0.0 ? arcLength [arcLength.length-1] : lst.get(largestSklID);
 		}
 		
 		orientationVector [0] = sklPointList.get(sklPointList.size()-1).x - sklPointList.get(0).x;
@@ -1212,10 +1257,14 @@ class Cilium{
 		 */
 		ArrayList<SklPoint> list = getPathInOrder(shortestPath[chosenShortestPath], sklRes.getListOfJunctionVoxels());			
 
-		//remove modification by upscaling
 		for(int i = 0; i < list.size(); i++){
-			list.get(i).x /= 3.0;
-			list.get(i).y /= 3.0;
+			/*
+			 * *Remove modification by upscaling*
+			 * ImageJ's bilinear upscaling in x and y samples the source at x/3 - 0.25, 
+			 * so a voxel's center lies a quarter pixel further in the upscaled image
+			 */
+			list.get(i).x = list.get(i).x / 3.0 - 0.25;
+			list.get(i).y = list.get(i).y / 3.0 - 0.25;
 			list.get(i).z /= 3.0;			
 			
 			//Correct coordinates (remove extra added space in particle image)
@@ -1543,12 +1592,19 @@ class Cilium{
 	}
 	
 	private double getInterpolatedIntensity2D (ImagePlus imp, SklPoint p, int channel){
-//	private double getInterpolatedIntensity2D (ImagePlus imp, SklPoint p, int channel, ProgressReporter progress){
 			if(channel>imp.getNChannels())	return -1.0;
-				
-	//		IJ.log("pos " + x + " " + y + " " + z);
+			
 			double x = (p.x / imp.getCalibration().pixelWidth);
 			double y = (p.y / imp.getCalibration().pixelHeight);
+
+			/*
+			 * A skeleton point of a cilium at the image border can lie outside the image
+			 * (the skeleton of the blurred mask reaches into the margin): thus we take
+			 * the nearest edge pixel, since (int) rounds toward 0
+			 */			
+			x = Math.max(0.0, Math.min(imp.getWidth() - 1, x));
+			y = Math.max(0.0, Math.min(imp.getHeight() - 1, y));
+			
 			int z = imp.getStackIndex(channel, (int)Math.round(p.z / imp.getCalibration().pixelDepth)+1,t+1)-1;
 			double intensity = 0.0;
 			double leftComponent = 1-(x-(int)x), topComponent = 1-(y-(int)y);

@@ -374,7 +374,7 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 			String message = m.next();
 			int messageTask = t.next(), type = y.next();
 			if(messageTask != task || type == ProgressReporter.LOG)	continue;
-			notes.add((type == ProgressReporter.ERROR ? "ERROR" : "WARNING") + "	" + message);
+			notes.add((type == ProgressReporter.ERROR ? "ERROR" : "NOTE") + "	" + message);
 		}
 		return notes;
 	}

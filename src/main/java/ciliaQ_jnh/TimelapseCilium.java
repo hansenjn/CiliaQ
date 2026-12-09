@@ -107,21 +107,27 @@ class TimelapseCilium{
 	
 	/**	New in v0.2.2: the gap for the skeleton bridges of the per-frame cilia (Cilium.bridgeSkeletonPieces). */
 	double skeletonBridgeGap = 0.0;
+	/**	The arc length the skeleton paths of the per-frame cilia are smoothed over (Cilium.smoothPath); 0 = none. */
+	double skeletonSmoothing = 0.0;
 	
 	public TimelapseCilium(ArrayList<CellPoint> ciliaPoints, ImagePlus imp,
 			boolean measureC2, int channel2, boolean measureC3, int channel3, boolean measureBasalBody, int channelBasalBody,
 			int channelReconstruction, double gXY, double gZ, double intensityThresholds [], ProgressReporter progress,
 			boolean skeletonize, boolean segmentedBB){
 		this(ciliaPoints, imp, measureC2, channel2, measureC3, channel3, measureBasalBody, channelBasalBody,
-				channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, segmentedBB, 0.0);
+				channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, segmentedBB,
+				0.0, 0.0);
 	}
 
-	/**	New in v0.2.2: as above, with the gap for skeleton bridges (calibrated unit; 0 = none). */
+	/**	New in v0.2.2: as above, with the gap for skeleton bridges and the arc length the skeleton paths are smoothed over
+	 *	(calibrated unit; 0 = none). */
 	public TimelapseCilium(ArrayList<CellPoint> ciliaPoints, ImagePlus imp,
 			boolean measureC2, int channel2, boolean measureC3, int channel3, boolean measureBasalBody, int channelBasalBody,
 			int channelReconstruction, double gXY, double gZ, double intensityThresholds [], ProgressReporter progress,
-			boolean skeletonize, boolean segmentedBB, double skeletonBridgeGap){
+			boolean skeletonize, boolean segmentedBB,
+			double skeletonBridgeGap, double skeletonSmoothing){
 		this.skeletonBridgeGap = skeletonBridgeGap;
+		this.skeletonSmoothing = skeletonSmoothing;
 		
 		bitDepth = imp.getBitDepth();
 		cal = imp.getCalibration().copy();
@@ -150,8 +156,11 @@ class TimelapseCilium{
 					continue;
 				}
 				
-				cilia.add(new Cilium(kineticList.get(t), imp, measureC2, channel2, measureC3, channel3, measureBasalBody, channelBasalBody,
-						channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, skeletonBridgeGap));
+				cilia.add(new Cilium(kineticList.get(t), imp,
+						measureC2, channel2, measureC3, channel3, measureBasalBody,
+						channelBasalBody, channelReconstruction,
+						gXY, gZ, intensityThresholds, progress,
+						skeletonize, skeletonBridgeGap, skeletonSmoothing));
 			}
 			
 			accumulateAveragesFromCilia();
@@ -190,6 +199,22 @@ class TimelapseCilium{
 		accumulateAveragesFromCilia();
 	}
 	
+	/**	A mean over the values that are numbers: a frame without a value (e.g. the SD of a one-voxel cilium, the bending
+	 *	index of a one-point skeleton, a basal-body intensity outside the image) does not empty the time average. */
+	private static class FiniteMean {
+		double sum = 0.0;
+		int n = 0;
+		void add(double v){
+			if(Double.isFinite(v)){
+				sum += v;
+				n++;
+			}
+		}
+		double mean(){
+			return n > 0 ? sum / n : Double.NaN;
+		}
+	}
+	
 	/**
 	 * Accumulates and averages the per-frame parameters of the cilium from the already-built
 	 * per-frame cilia list, over the frames with a cilium. Shared by both the CellPoint constructor and the
@@ -199,6 +224,9 @@ class TimelapseCilium{
 	 */
 	private void accumulateAveragesFromCilia() {
 		int counter = 0;
+		FiniteMean sdCilium = new FiniteMean(),
+				sdC2 = new FiniteMean(),
+				sdC3 = new FiniteMean();
 		for(int cil = 0; cil < cilia.size(); cil++){
 			if(cilia.get(cil).xMax>xMax)	xMax = cilia.get(cil).xMax;
 			if(cilia.get(cil).xMin<xMin)	xMin = cilia.get(cil).xMin;
@@ -246,19 +274,19 @@ class TimelapseCilium{
 			maxTenPercentCiliumIntensityAvg += cilia.get(cil).maxTenPercentCiliumIntensity;
 			minCiliumIntensityAvg += cilia.get(cil).minCiliumIntensity;
 			averageCiliumIntensityAvg += cilia.get(cil).averageCiliumIntensity;
-			SDCiliumIntensityAvg += cilia.get(cil).SDCiliumIntensity;
+			sdCilium.add(cilia.get(cil).SDCiliumIntensity);
 			
 			maxC2IntensityAvg += cilia.get(cil).maxC2Intensity;
 			maxTenPercentC2IntensityAvg += cilia.get(cil).maxTenPercentC2Intensity;
 			minC2IntensityAvg += cilia.get(cil).minC2Intensity;
 			averageC2IntensityAvg += cilia.get(cil).averageC2Intensity;
-			SDC2IntensityAvg += cilia.get(cil).SDC2Intensity;
+			sdC2.add(cilia.get(cil).SDC2Intensity);
 					
 			maxC3IntensityAvg += cilia.get(cil).maxC3Intensity;
 			maxTenPercentC3IntensityAvg += cilia.get(cil).maxTenPercentC3Intensity;
 			minC3IntensityAvg += cilia.get(cil).minC3Intensity;
 			averageC3IntensityAvg += cilia.get(cil).averageC3Intensity;
-			SDC3IntensityAvg += cilia.get(cil).SDC3Intensity;
+			sdC3.add(cilia.get(cil).SDC3Intensity);
 						
 			counter++;
 		}	
@@ -298,19 +326,19 @@ class TimelapseCilium{
 		maxTenPercentCiliumIntensityAvg /= (double) counter;
 		minCiliumIntensityAvg /= (double) counter;
 		averageCiliumIntensityAvg /= (double) counter;
-		SDCiliumIntensityAvg /= (double) counter;
+		SDCiliumIntensityAvg = sdCilium.mean();
 		
 		maxC2IntensityAvg /= (double) counter;
 		maxTenPercentC2IntensityAvg /= (double) counter;
 		minC2IntensityAvg /= (double) counter;
 		averageC2IntensityAvg /= (double) counter;
-		SDC2IntensityAvg /= (double) counter;
+		SDC2IntensityAvg = sdC2.mean();
 				
 		maxC3IntensityAvg /= (double) counter;
 		maxTenPercentC3IntensityAvg /= (double) counter;
 		minC3IntensityAvg /= (double) counter;
 		averageC3IntensityAvg /= (double) counter;
-		SDC3IntensityAvg /= (double) counter;	
+		SDC3IntensityAvg = sdC3.mean();
 	}
 
 	/**
@@ -355,6 +383,8 @@ class TimelapseCilium{
 	 * basal body. Run for every object once its frames are complete.
 	 */
 	public void computeBBParameters() {
+		FiniteMean bending = new FiniteMean(), bbCIntC2 = new FiniteMean(), bbCIntC3 = new FiniteMean(), 
+				bbIntR1C2 = new FiniteMean(), bbIntR1C3 = new FiniteMean(), bbIntR2C2 = new FiniteMean(), bbIntR2C3 = new FiniteMean();
 		int ciliumAndSkeletonFrameCounter = 0,
 			bbFrameCounter = 0, 
 			ciliumFrameCounter = 0;
@@ -380,14 +410,14 @@ class TimelapseCilium{
 		for(int cil = 0; cil < cilia.size(); cil++){
 			if(cilia.get(cil).bbAvailable) {
 				bbXAvg += cilia.get(cil).bbX;
-				bbYAvg += cilia.get(cil).bbY;;
-				bbZAvg += cilia.get(cil).bbZ;;
-				bbCenterIntensityC2Avg += cilia.get(cil).bbCenterIntensityC2;
-				bbCenterIntensityC3Avg += cilia.get(cil).bbCenterIntensityC3;
-				bbIntensityRadius1C2Avg += cilia.get(cil).bbIntensityRadius1C2;
-				bbIntensityRadius1C3Avg += cilia.get(cil).bbIntensityRadius1C3;
-				bbIntensityRadius2C2Avg += cilia.get(cil).bbIntensityRadius2C2;
-				bbIntensityRadius2C3Avg += cilia.get(cil).bbIntensityRadius2C3;
+				bbYAvg += cilia.get(cil).bbY;
+				bbZAvg += cilia.get(cil).bbZ;
+				bbCIntC2.add(cilia.get(cil).bbCenterIntensityC2);
+				bbCIntC3.add(cilia.get(cil).bbCenterIntensityC3);
+				bbIntR1C2.add(cilia.get(cil).bbIntensityRadius1C2);
+				bbIntR1C3.add(cilia.get(cil).bbIntensityRadius1C3);
+				bbIntR2C2.add(cilia.get(cil).bbIntensityRadius2C2);
+				bbIntR2C3.add(cilia.get(cil).bbIntensityRadius2C3);
 				bbFrameCounter ++;
 			}			
 
@@ -404,7 +434,7 @@ class TimelapseCilium{
 					orientationVectorAvg [0] += cilia.get(cil).orientationVector[0];
 					orientationVectorAvg [1] += cilia.get(cil).orientationVector[1];
 					orientationVectorAvg [2] += cilia.get(cil).orientationVector[2];
-					bendingIndexAvg += cilia.get(cil).bendingIndex;
+					bending.add(cilia.get(cil).bendingIndex);
 					ciliumAndSkeletonFrameCounter ++;
 				}else{
 					sklAvailableInAllFrames = false;
@@ -416,13 +446,13 @@ class TimelapseCilium{
 			bbXAvg /= (double) bbFrameCounter;
 			bbYAvg /= (double) bbFrameCounter;
 			bbZAvg /= (double) bbFrameCounter;
-			bbCenterIntensityC2Avg /= (double) bbFrameCounter;
-			bbCenterIntensityC3Avg /= (double) bbFrameCounter;
-			bbIntensityRadius1C2Avg /= (double) bbFrameCounter;
-			bbIntensityRadius1C3Avg /= (double) bbFrameCounter;
-			bbIntensityRadius2C2Avg /= (double) bbFrameCounter;
-			bbIntensityRadius2C3Avg /= (double) bbFrameCounter;
-		}			
+			bbCenterIntensityC2Avg = bbCIntC2.mean();
+			bbCenterIntensityC3Avg = bbCIntC3.mean();
+			bbIntensityRadius1C2Avg = bbIntR1C2.mean();
+			bbIntensityRadius1C3Avg = bbIntR1C3.mean();
+			bbIntensityRadius2C2Avg = bbIntR2C2.mean();
+			bbIntensityRadius2C3Avg = bbIntR2C3.mean();
+		}					
 
 		if(ciliumFrameCounter > 0) {
 			foundSklAvg /= (double) ciliumFrameCounter;
@@ -440,7 +470,7 @@ class TimelapseCilium{
 			orientationVectorAvg [0] /= (double) ciliumAndSkeletonFrameCounter;
 			orientationVectorAvg [1] /= (double) ciliumAndSkeletonFrameCounter;
 			orientationVectorAvg [2] /= (double) ciliumAndSkeletonFrameCounter;
-			bendingIndexAvg  /= (double) ciliumAndSkeletonFrameCounter;
+			bendingIndexAvg = bending.mean();
 		}
 		bbAvailable = bbFrameCounter > 0;	// only true with a basal body in at least one frame
 	}

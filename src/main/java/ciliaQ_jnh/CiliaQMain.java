@@ -70,6 +70,8 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	" - The notifications of each image in <name>_CQ_log.txt\n"
 			+	" - Empty cells instead of NaN or Infinity\n"
 			+	" - Time-lapse averages over frames with a value and reports frame counts for cilium, skeleton, BB\n"
+			+	" - Skeleton path smoothed over the reference distance (option, on): zigzagging between planes\n"
+			+ 	"   and tilted cilia were often measured too long.\n"
 			+	"FIXED:\n"
 			+	" - Time-lapse 3D overview is saved as TIFF\n"
 			+	" - Basal bodies: z position with voxel depth, minimum size applied, columns shown in every mode\n"
@@ -95,11 +97,16 @@ public class CiliaQMain implements PlugIn, Measurements {
 			+	" - Basal-body intensity shells: 1 and 2 micron also in images calibrated in nm or other units\n"
 			+	" - Maximum span: measured now (was empty, or invalid negative values in time-lapse averages)\n"
 			+	" - Loading a corrupted settings file stopped with a Java exception; now a clear error\n"
+			+	" - Without skeleton analysis, basal bodies are matched to a cilium's nearest voxel (was: center)\n"
+			+	" - An image without cilia gets its results file, with its settings and basal bodies (was: none)\n"
+			+	" - Skeleton points lay up to 1/3 px off in x and y (point files, center-line intensities, BB links)\n"
+			+	" - re-calibrate with a size of 0 or below: volumes of 0 and no lengths (now 1 is used, with a note)\n"
+			+	" - Macro recorder: the calibration unit was cut at its first space, sizes rounded to six decimals\n"
 			+ "\n"
 			+ "Do not pool with v0.2.1 or older: intensity thresholds, 'compared to BG', basal body intensities,\n"
-			+ "bending index and center-line intensities; with segmented basal bodies also length, orientation\n"
-			+ "and BB columns. In 2D images with an unsegmented basal-body channel, also orientation and profile\n"
-			+ "order can differ.\n"
+			+ "lengths, bending index and center-line intensities (skeleton smoothing, can be switched off); with\n"
+			+ "segmented basal bodies also lengths with smoothing off, orientation and BB columns. In 2D images\n"
+			+ "with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
 			+ "As before: do not mix skeleton results (e.g. length) with versions before v0.1.7.";
 
 
@@ -236,6 +243,9 @@ public class CiliaQMain implements PlugIn, Measurements {
 	/**	New in v0.2.2: the task (image) being analysed, 1 = the first;
 	 * its notifications are progress.getNotes(currentTask). */
 	int currentTask = 1;
+	/**	Set by getCiliaObjectsTimelapse: every voxel of the reconstruction channel is above 0, so it is not segmented
+	 *	(a wrong channel or settings). Such an image is skipped; an image without cilia gets its results files. */
+	boolean reconstructionNotSegmented = false;
 	
 	String excludeSelection = excludeOptions [2];
 	boolean measureC2 = true,
@@ -253,6 +263,8 @@ public class CiliaQMain implements PlugIn, Measurements {
 	double gXY = 2.0;
 	double gZ = 0.0;
 	double refDistance = 1.0;
+	/**	Smooth the skeleton path over refDistance before every skeleton result (Cilium.smoothPath). */
+	boolean smoothSkeleton = true;
 	
 	//Basal body segmentation based
 	double maxDistanceBBCiliumEnd = 2.0;
@@ -557,10 +569,12 @@ public void run(String arg) {
 		//Check for problems
 		if(name[task].toLowerCase(Locale.ROOT).endsWith(".txt")){
 			progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": File " + name[task] + " is no image! Could not be processed!", ProgressReporter.ERROR);
+			logPrefix = null;	// no _CQ_log.txt next to a file that is not an image
 			break running;
 		}
 		if(name[task].toLowerCase(Locale.ROOT).endsWith(".zip")){
 			progress.notifyMessage("Task " + (task+1) + "/" + tasks + ": File " + name[task] + " is no image! Could not be processed!", ProgressReporter.ERROR);
+			logPrefix = null;
 			break running;
 		}
 		//Check for problems
@@ -581,6 +595,7 @@ public void run(String arg) {
 			} catch (Exception e) {
 				progress.notifyMessage("Task " + (task + 1) + "/" + tasks + ": file " + name[task]
 						+ " is no image - could not be processed!", ProgressReporter.ERROR);
+				logPrefix = null;
 				break running;
 			}
 				
@@ -619,6 +634,14 @@ public void run(String arg) {
 			String unit = imp.getCalibration().getUnit();
 			String calTimeUnit = imp.getCalibration().getTimeUnit();
 			if (recalibrate) {
+				if(!(calibration > 0) || Double.isInfinite(calibration) || !(voxelDepth > 0) || Double.isInfinite(voxelDepth)){
+					// as for a voxel depth in the metadata: 0, a negative value or not a number would give volumes of 0 and no lengths
+					progress.notifyMessage("Task " + (task + 1) + "/" + tasks + ": re-calibrate was defined to set the pixel size to " + calibration
+							+ " and the voxel depth to " + voxelDepth + " - used 1 " + calibrationDimension + " instead, for each that is not a"
+							+ " positive number.", ProgressReporter.NOTIFICATION);
+					if(!(calibration > 0) || Double.isInfinite(calibration))	calibration = 1.0;
+					if(!(voxelDepth > 0) || Double.isInfinite(voxelDepth))	voxelDepth = 1.0;
+				}
 				pixelWidth = calibration;
 				imp.getCalibration().pixelWidth = pixelWidth;
 				pixelHeight = calibration;
@@ -949,6 +972,10 @@ private void readSettingsFromMacroString(String macroOptions, boolean logDetecti
 
 	refDistance = macroDouble(o, "distance-curvature", 1.0, logDetection);
 	if(logDetection) IJ.log("detected reference distance for tangets and curvature: " + refDistance);
+	
+	//NEW from v0.2.2 on: Skeleton smoothing
+	smoothSkeleton = macroFlag(o, "smooth-skeleton");	// absent: off, as in macros of earlier versions
+	if(logDetection) IJ.log("detected smooth-skeleton: " + smoothSkeleton);
 
 	//NEW from v0.2.2 on: timelapse cilium bb tracking
 	timelapseTrackingSelection = macroChoice(o, "tl-tracking", timelapseTrackingOptions, timelapseTrackingOptions[0]);
@@ -961,7 +988,7 @@ private void readSettingsFromMacroString(String macroOptions, boolean logDetecti
 	maxFrameGap = frameGapKeyMissing ? 0 : acceptedFrameGap(macroDouble(o, "max-frame-gap", 0, logDetection));	// New in v0.2.2: missing = 0 (macros before v0.2.2); other values: acceptedFrameGap
 	if(logDetection) IJ.log("detected max-frame-gap: " + maxFrameGap + (frameGapKeyMissing ? " (key missing: 0, as before v0.2.2)" : ""));
 
-	showGUIs = macroFlag(o, "showgui");
+	showGUIs = macroFlag(o, "showgui") && !GraphicsEnvironment.isHeadless();
 	if(logDetection) IJ.log("detected show GUIs: " + showGUIs);
 }
 
@@ -976,9 +1003,9 @@ private String createRecordString() {
 
 	if(recalibrate) {
 		recordString += "re-calibrate"
-			+ " length=" + dfDialog.format(calibration) 
-			+ " depth=" + dfDialog.format(voxelDepth)
-			+ " calibration-unit=" + calibrationDimension
+			+ " length=" + String.valueOf(calibration)
+			+ " depth=" + String.valueOf(voxelDepth)
+			+ " calibration-unit=[" + calibrationDimension + "]"
 			+ " time-interval=" + dfDialog.format(timePerFrame)
 			+ " time-unit=" + timeUnit 
 			+ " ";
@@ -1052,6 +1079,10 @@ private String createRecordString() {
 	recordString += "gauss-z=" + dfDialog.format(gZ) + " ";
 
 	recordString += "distance-curvature=" + dfDialog.format(refDistance) + " ";
+	if(smoothSkeleton) {
+		// NEW from v0.2.2 on
+		recordString += "smooth-skeleton ";
+	}
 
 	// NEW from v0.2.2 on: Time-lapse BB tracking
 	recordString += "tl-tracking=[" + timelapseTrackingSelection + "] ";
@@ -1134,12 +1165,15 @@ private void addSettingsBlockToPanel(OutputTextFile tp, Date currentDate, Date s
 		tp.append("	Additional filtering	" + excludeSelection + " excluded	# excluded:	" + excludedCilia + "	of total #:	" + totalCilia);
 	}
 	tp.append("	Minimum size of particles in A or B	" + dformat0.format(minRestSize) 
-		+ "	Increase range for connecting particles in intensity regions	" + increaseRangeRegions);
+			+ "	Increase range for connecting particles in intensity regions	" + increaseRangeRegions);
 	if(skeletonize) {
 		tp.append("	Skeleton analysis - Gauss XY sigma	" + dformat6.format(gXY) 
-		+ "	Skeleton analysis - reference distance [" + calibrationDimension + "]	" + dformat6.format(refDistance) );
+			+ "	Skeleton analysis - reference distance [" + calibrationDimension + "]	" + dformat6.format(refDistance) );
 	}else{tp.append("");}
-	if(skeletonize) {tp.append("	Skeleton analysis - Gauss Z sigma	" + dformat6.format(gZ));}else{tp.append("");}
+	if(skeletonize) {
+		tp.append("	Skeleton analysis - Gauss Z sigma	" + dformat6.format(gZ)
+			+ "	Skeleton smoothing over the reference distance	" + smoothSkeleton);
+	}else{tp.append("");}
 	tp.append("	Determined intensity thresholds:");
 	if(measureC2local){tp.append("		A	" + dformat6.format(intensityThresholds[channelC2-1]));}else{tp.append("");}
 	if(measureC3local){tp.append("		B	" + dformat6.format(intensityThresholds[channelC3-1]));}else{tp.append("");}
@@ -2286,8 +2320,8 @@ private boolean labelPieceNotes(int nPieces, int nSmall){
  *	chose, so they stay separate on purpose (e.g. one label value on two cilia far apart).
  *
  *	The count is per label and frame: a label split in three frames counts three times. Label values that repeat on
- *	different cilia (e.g. CiliaQ Preparator's 32-bit labels wrap at 2^24) count too; following the advice is still safe,
- *	since the join gap joins only pieces within the gap.
+ *	different cilia (e.g. CiliaQ Preparator's 32-bit labels wrap at 2^24) count too. A join gap as wide as the distance
+ *	between such cilia joins them too, so the note names no number.
  *
  *	New in v0.2.2
  *
@@ -2326,32 +2360,80 @@ private void labelSplitNotes(ArrayList<ArrayList<CellPoint>> particles, ArrayLis
 		// joining off: each piece becomes its own cilium (single frame, linear assignment); the join gap would join them
 		progress.notifyMessageWithTaskNr(nSplit + " label(s) lie in several pieces and are analyzed as separate cilia"
 				+ " (e.g. CiliaQ Preparator's ridge detection splits a filament where another passes over it). To join"
-				+ " them, set 'Join pieces closer than' (e.g. 20 in a micron-calibrated image).", ProgressReporter.NOTIFICATION);
+				+ " them, set 'Join pieces closer than' to the gap between the pieces (in the image's unit).", ProgressReporter.NOTIFICATION);
 	}
 }
 
 /**
  *	Is the closest pair of voxels of two pieces within the tolerance?
- *	The bounding boxes are tested first: they reject "same label, far apart"
- *	at once, while the exact test is O(n*m) in voxels.
+ *	The bounding boxes are tested first: they reject "same label, far apart" at once. Then the voxels of the smaller
+ *	piece are put into cells of the gap's size: two voxels within the gap lie in the same or neighboring cells, so
+ *	each voxel of the other piece is compared only with the voxels of the 27 cells around it (linear in the voxels;
+ *	comparing every pair would otherwise be quadratic and could take long for long/large pieces with overlapping boxes).
  *	
  *	New in v0.2.2
  */
-private boolean withinGap(ArrayList<CellPoint> a, ArrayList<CellPoint> b, double gap2, double pw, double ph, double pd){
+private boolean withinGap(ArrayList<CellPoint> a, ArrayList<CellPoint> b, double gapSquared, double voxelW, double voxelH, double voxelD){
 	int [] ba = boundingBox(a), bb = boundingBox(b);
-	double dx = axisGap(ba [0], ba [1], bb [0], bb [1]) * pw;
-	double dy = axisGap(ba [2], ba [3], bb [2], bb [3]) * ph;
-	double dz = axisGap(ba [4], ba [5], bb [4], bb [5]) * pd;
-	if(dx*dx + dy*dy + dz*dz > gap2)	return false;	// the boxes are already too far apart
-	for(int i = 0; i < a.size(); i++){
-		CellPoint q = a.get(i);
-		for(int j = 0; j < b.size(); j++){
-			CellPoint r = b.get(j);
-			double ex = (q.x - r.x) * pw, ey = (q.y - r.y) * ph, ez = (q.z - r.z) * pd;
-			if(ex*ex + ey*ey + ez*ez <= gap2)	return true;
-		}
+	double dx = axisGap(ba [0], ba [1], bb [0], bb [1]) * voxelW;
+	double dy = axisGap(ba [2], ba [3], bb [2], bb [3]) * voxelH;
+	double dz = axisGap(ba [4], ba [5], bb [4], bb [5]) * voxelD;
+	if(dx*dx + dy*dy + dz*dz > gapSquared)	return false;	// the boxes are already too far apart
+	
+	// The smaller list goes into the boxes (less memory); the points of the larger list are then checked against them.
+	ArrayList<CellPoint> small = a.size() <= b.size() ? a : b, 
+			large = small == a ? b : a;
+
+	double gap = Math.sqrt(gapSquared);
+
+	/*	The size of a box in voxels, along x, y and z. voxelW, voxelH and voxelD are the voxel width, height and depth.
+	 *	Each box is at least "gap" long in every direction. So two points that are closer than gap are always
+	 *	in the same box or in boxes right next to each other. At least 1 voxel, so a gap of 0 still works. */
+	int boxW = Math.max(1, (int) Math.ceil(gap / voxelW)), 
+		boxH = Math.max(1, (int) Math.ceil(gap / voxelH)),
+		boxD = Math.max(1, (int) Math.ceil(gap / voxelD));
+
+	// The boxes: the number of a box (cellKey packs its x, y and z into one number) -> the points in it.
+	HashMap<Long, ArrayList<CellPoint>> cells = new HashMap<Long, ArrayList<CellPoint>>();
+	
+	/*	Put every point of the smaller list into its box. The box number along x is the point's x divided by the box
+	 *	size, rounded down (floorDiv also rounds down for negative values, where plain "/" would round towards 0).
+	 *	computeIfAbsent creates the box's list the first time a point lands in it. */
+	for (CellPoint r : small) {
+		cells.computeIfAbsent(cellKey(Math.floorDiv(r.x, boxW), Math.floorDiv(r.y, boxH), Math.floorDiv(r.z, boxD)),
+				k -> new ArrayList<CellPoint>()).add(r);
+	}
+
+	// For every point of the larger list:
+	for (CellPoint q : large) {
+		// its box
+		int bx = Math.floorDiv(q.x, boxW), by = Math.floorDiv(q.y, boxH), bz = Math.floorDiv(q.z, boxD);
+
+		// its own box and the 26 boxes around it (one step back, none, one step ahead, along each of x, y and z)
+		for (int kz = -1; kz <= 1; kz++)
+			for (int ky = -1; ky <= 1; ky++)
+				for (int kx = -1; kx <= 1; kx++) {
+					ArrayList<CellPoint> cell = cells.get(cellKey(bx + kx, by + ky, bz + kz));
+					if (cell == null)
+						continue;	// no point of the smaller list in this box
+
+					// Compare with each point in the box: the distance in x, y and z, in calibrated units
+					for (CellPoint r : cell) {
+						double ex = (q.x - r.x) * voxelW, ey = (q.y - r.y) * voxelH, ez = (q.z - r.z) * voxelD;
+
+						/*	Distance squared compared with gap squared: the same answer as comparing
+						 *	the distances, without a square root for every pair.*/
+						if (ex * ex + ey * ey + ez * ez <= gapSquared)
+							return true;
+					}
+				}
 	}
 	return false;
+}
+
+/**	The key of a cell of withinGap: 21 bits per axis, offset so that negative cell numbers fit too. */
+private static long cellKey(int x, int y, int z){
+	return (((long) (x + 1048576)) << 42) | (((long) (y + 1048576)) << 21) | (long) (z + 1048576);
 }
 
 /**	{ minX, maxX, minY, maxY, minZ, maxZ } of a piece.
@@ -2412,7 +2494,7 @@ private void appendNotesLine(OutputTextFile tp, String filePrefix){
  *
  *	The file holds:
  *		- a header line with the image name;
- *		- one line per note, oldest first: "ERROR<tab>message" or "WARNING<tab>message", as in CiliaQ Preparator;
+ *		- one line per note, oldest first: "ERROR<tab>message" or "NOTE<tab>message", as in CiliaQ Preparator;
  *		- the usual footer.
  *
  *	@param filePrefix	<dir><name>_CQ[_<date>]; the file is filePrefix + "_log.txt"
@@ -2421,8 +2503,12 @@ private void appendNotesLine(OutputTextFile tp, String filePrefix){
 private void writeImageLog(String filePrefix, String imageName){
 	java.util.List<String> notes = progress.getNotes(currentTask);
 	
-	if(filePrefix == null || notes.isEmpty()) {
-		// no notes to write
+	if(filePrefix == null) {
+		return;
+	}
+	if(notes.isEmpty()) {
+		// no notes: a log of an earlier run of this image would be taken for this run's
+		new File(filePrefix + "_log.txt").delete();
 		return;
 	}
 	
@@ -2439,6 +2525,11 @@ private void writeImageLog(String filePrefix, String imageName){
 	if(!tl.saveAndFinish(filePrefix + "_log.txt")){
 		progress.notifyMessage("IO ERROR when saving file " + filePrefix + "_log.txt", ProgressReporter.ERROR);
 	}
+}
+
+/**	The arc length the skeleton path is smoothed over (Cilium.smoothPath): the reference distance, or 0 when off. */
+private double skeletonSmoothing(){
+	return smoothSkeleton && skeletonize ? refDistance : 0.0;
 }
 
 /**
@@ -2519,8 +2610,13 @@ static boolean sameUnit(String a, String b){
 /**	New in v0.2.2: the unit in lower case, with every spelling of micron as "micron" (see sameUnit). */
 private static String normalUnit(String u){
 	String s = u.trim().toLowerCase(Locale.ROOT);
-	String micro = String.valueOf((char) 0x00B5) + "m", mu = String.valueOf((char) 0x03BC) + "m";	// by code point: the source stays ASCII
-	if(s.equals("micron") || s.equals("microns") || s.equals(micro) || s.equals(mu) || s.equals("um")) {
+	String micro = String.valueOf((char) 0x00B5) + "m", mu = String.valueOf((char) 0x03BC) + "m";
+	// by code point: the source stays ASCII
+	// "µm" written or read in another encoding than UTF-8 (e.g. Windows-1252, or ASCII on a server): "âµm" (lower case of
+	// "Âµm"), "?m", or one or two replacement characters U+FFFD before the m
+	String bad = String.valueOf((char) 0xFFFD), cp1252 = String.valueOf((char) 0x00E2) + micro;
+	if(s.equals("micron") || s.equals("microns") || s.equals(micro) || s.equals(mu) || s.equals("um")
+			|| s.equals("?m") || s.equals("??m") || s.equals(bad + "m") || s.equals(bad + bad + "m") || s.equals(cp1252)) {
 		return "micron";
 	}
 	return s;
@@ -2563,13 +2659,13 @@ ArrayList<ArrayList<CellPoint>> getCiliaObjectsTimelapse (ImagePlus imp, int c, 
 		}		
 	}
 	
-	if(nrOfPoints == imp.getNSlices()*imp.getNFrames()*imp.getWidth()*imp.getHeight()) {
+	reconstructionNotSegmented = nrOfPoints == imp.getNSlices()*imp.getNFrames()*imp.getWidth()*imp.getHeight();
+	if(reconstructionNotSegmented) {
 		progress.notifyMessageWithTaskNr("ERROR - The channel set for reconstruction (" + c 
 				+ ") is not segmented - make sure to set the correct channel nr for reconstruction in the preferences!", ProgressReporter.ERROR);
 		return new ArrayList<ArrayList<CellPoint>>(0);
 	}else if(nrOfPoints == 0) {
-		progress.notifyMessageWithTaskNr("ERROR - The channel for reconstruction (" + c 
-				+ ") is empty - no cilia found!", ProgressReporter.ERROR);
+		progress.notifyMessageWithTaskNr("The channel for reconstruction (" + c + ") is empty.", ProgressReporter.NOTIFICATION);
 		return new ArrayList<ArrayList<CellPoint>>(0);
 	}
 		
@@ -4090,7 +4186,8 @@ private int nearestToObject(TreeMap<Integer, Uncalibrated3DPoint> chosen, int t,
 
 /**
  * The distance from a basal body (voxel coordinates) to a cilium, in the calibrated unit: to the nearer end of the
- * cilium's skeleton (the first or the last skeleton point), or to its centre if it has no skeleton. The measure of
+ * cilium's skeleton (the first or the last skeleton point), or to its nearest voxel if it has no skeleton (its center
+ * can lie far from a basal body at one end of a long cilium). The measure of
  * every basal-body assignment (single images, classic time-lapse, linear assignment).
  *
  * New in v0.2.2 
@@ -4106,7 +4203,13 @@ private double bbToCiliumDistance(Cilium theCilium, Uncalibrated3DPoint theBB){
 		return Math.min(getDistance(bbX, bbY, bbZ, ends[0][0], ends[0][1], ends[0][2]),
 				getDistance(bbX, bbY, bbZ, ends[1][0], ends[1][1], ends[1][2]));
 	}
-	return getDistance(bbX, bbY, bbZ, theCilium.xC, theCilium.yC, theCilium.zC);
+	double best = Double.POSITIVE_INFINITY;
+	for(int i = 0; i < theCilium.voxels; i++){
+		double dx = theCilium.points [i][0] - bbX, dy = theCilium.points [i][1] - bbY, dz = theCilium.points [i][2] - bbZ;
+		double d = dx*dx + dy*dy + dz*dz;
+		if(d < best)	best = d;
+	}
+	return Math.sqrt(best);
 }
 
 
@@ -4116,6 +4219,16 @@ private double bbToCiliumDistance(Cilium theCilium, Uncalibrated3DPoint theBB){
 private double [] getIntensityThresholds(ImagePlus imp, ArrayList<ArrayList<CellPoint>> ciliaParticles){
 	double intensityThresholds [] = new double[imp.getNChannels()]; //for each channel individual
 	Arrays.fill(intensityThresholds, -1.0);
+	if(!(measureC2 || measureC3 || measureBasal)) {
+		return intensityThresholds;	// no channel needs a threshold: no sample buffers (8 bytes per voxel of a channel)
+	}
+	long samples = ((long) (imp.getWidth()/5.0) + 1) * ((long) (imp.getHeight()/5.0) + 1) * imp.getNSlices() * imp.getNFrames();
+	if(samples > Integer.MAX_VALUE - 8) {
+		progress.notifyMessage("The image is too large to determine the intensity thresholds of channels A, B and the basal"
+				+ " stain (" + samples + " samples, more than 2^31): their 'compared to BG' values are not valid. Analyze"
+				+ " fewer time steps or planes per image.", ProgressReporter.ERROR);
+		return intensityThresholds;
+	}
 	//Determine intensity thresholds for each other channel
 	{
 		ImagePlus tempImp;
@@ -4251,9 +4364,13 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		//Retrieving ciliary objects from the image
 		ArrayList<ArrayList<CellPoint>> ciliaParticles = getCiliaObjectsTimelapse(imp, channelReconstruction, increaseRangeCilia, true);	//Method changed on 23.04.2019
 		if(ciliaParticles.size() == 0) {
-			progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ") - skipped analysis",
-					ProgressReporter.NOTIFICATION);	// New in v0.2.2: as in time-lapses (before: no output and no note)
-			return;
+			if(reconstructionNotSegmented) {
+				progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ") - skipped analysis",
+						ProgressReporter.NOTIFICATION);
+				return;
+			}
+			// the results file is written all the same (settings, counts, basal bodies), so a batch has one per image
+			progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
 		}
 		progress.updateBarText("Structure reconstruction completed.");
 		
@@ -4269,7 +4386,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		for(int i = 0; i < ciliaParticles.size(); i++){
 			progress.updateBarText("Quantifying cilia objects (" + i + "/" + ciliaParticles.size() + " done)");
 			cilia.add(new Cilium(ciliaParticles.get(i), imp, measureC2local, channelC2, measureC3local, channelC3, measureBasalLocal, basalStainC,
-					channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, joinGap));
+					channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, joinGap, skeletonSmoothing()));
 			if(cilia.size()!=i+1) {
 				progress.notifyMessage("Error while measuring cilium " + (i+1), ProgressReporter.NOTIFICATION);
 			}
@@ -4322,7 +4439,7 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 			
 			//Applying HungarianAlgorithm = linear_sum_assignment in python to get best solution
 			progress.updateBarText("assigning basal bodies to cilia... assigning by minimizing linear sum");
-			int [] bbForCilium = new HungarianAlgorithm(matrixDistSquared).execute();
+			int [] bbForCilium = cilia.size() == 0 ? new int [0] : new HungarianAlgorithm(matrixDistSquared).execute();
 			
 
 			//Now assign BBs to cilia
@@ -4852,9 +4969,13 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		//Retrieving ciliary objects from the image
 		ArrayList<ArrayList<CellPoint>> ciliaParticles = getCiliaObjectsTimelapse(imp, channelReconstruction, increaseRangeCilia, true);	//Method changed on 23.04.2019
 		if(ciliaParticles.size() == 0) {
-			progress.notifyMessage("No cilia found in image " + name 
-					+ " (Dir: " + dir + ") - skipped analysis", ProgressReporter.NOTIFICATION);
-			return;
+			if(reconstructionNotSegmented) {
+				progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ") - skipped analysis",
+						ProgressReporter.NOTIFICATION);
+				return;
+			}
+			// the results files are written all the same (settings, counts, basal bodies), so a batch has them per image
+			progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
 		}
 		
 		progress.updateBarText("Cilia reconstruction completed.");
@@ -4868,7 +4989,7 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		for(int i = 0; i < ciliaParticles.size(); i++){
 			progress.updateBarText("Quantifying cilia (" + i + "/" + ciliaParticles.size() + " done)");
 			timelapseCilia.add(new TimelapseCilium(ciliaParticles.get(i), imp, measureC2local, channelC2, measureC3local, channelC3, measureBasalLocal, basalStainC,
-					channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, segmentedBB, joinGap));
+					channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, segmentedBB, joinGap, skeletonSmoothing()));
 			if(timelapseCilia.size()!=i+1) {
 				progress.notifyMessage("Error while measuring cilium " + (i+1)
 						+ " for file " + name + " (Dir: " + dir + ").", ProgressReporter.NOTIFICATION);
@@ -4977,8 +5098,13 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		timelapseCilia = trackCiliaLinearAssignment(imp, measureC2local, measureC3local,
 				measureBasalLocal, intensityThresholds, dir, name);
 		if(timelapseCilia.size() == 0){
-			progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ") - skipped analysis", ProgressReporter.NOTIFICATION);
-			return;
+			if(reconstructionNotSegmented) {
+				progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ") - skipped analysis",
+						ProgressReporter.NOTIFICATION);
+				return;
+			}
+			// the results files are written all the same (settings, counts), so a batch has them per image even without cilia
+			progress.notifyMessage("No cilia found in image " + name + " (Dir: " + dir + ")", ProgressReporter.NOTIFICATION);
 		}
 		
 		// the basal-body counts of the settings block: the tracking keeps every basal body in one track, with its
@@ -5757,7 +5883,7 @@ private void saveSkeletonOverviewImagesTimelapse(String savePath, ImagePlus imp,
 	
 	tp.append("Results image:	" + new File(savePath).getName() + ".tif");	// New in v0.2.2: the name it is saved under
 	tp.append("	channel 1:	red	" + "ciliary skeleton");
-	tp.append("	channel 2:	white	" + "detected base");
+	tp.append("	channel 2:	cyan (white where it overlaps the skeleton)	" + "detected base");
 	
 	addFooter(tp, currentDate);
 	if(!tp.saveAndFinish(savePath + "_info.txt")) {
@@ -5932,7 +6058,7 @@ private void saveSkeletonOverviewImageNonTimeLapse(String savePath, ImagePlus im
 	
 	tp.append("Results image:	" + new File(savePath).getName() + ".tif");	// New in v0.2.2: the name it is saved under
 	tp.append("	channel 1:	red	" + "ciliary skeleton");
-	tp.append("	channel 2:	white	" + "detected base");
+	tp.append("	channel 2:	cyan (white where it overlaps the skeleton)	" + "detected base");
 	
 	addFooter(tp, currentDate);
 	if(!tp.saveAndFinish(savePath + "_info.txt")) {
@@ -6457,7 +6583,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gd.setInsets(0,0,0);	gd.addCheckbox("Determine skeleton-based results", skeletonize);
 			gd.setInsets(0,0,0);	gd.addNumericField("Gauss sigma before skeletonization XY | Z (0 = off): ", gXY, 2);
 			gd.setInsets(-23,55,0);	gd.addNumericField("", gZ, 2);
-			gd.setInsets(0,0,0);	gd.addNumericField("Reference distance (for curvature) [calibrated unit]: ", refDistance, 2);
+			gd.setInsets(0,0,0);	gd.addNumericField("Reference distance (curvature, smoothing) [calibrated unit]: ", refDistance, 2);
+			gd.setInsets(0,0,0);	gd.addCheckbox("Smooth the skeleton path over the reference distance (length, profiles, tangents)", smoothSkeleton);
 			
 			gd.setInsets(10,0,0);	gd.addMessage("Time-lapse (leave at default for non-timelapse images)", SubHeadingFont);
 			gd.setInsets(0,0,0);	gd.addChoice("Link cilia across time by", timelapseTrackingOptions, timelapseTrackingSelection);
@@ -6510,6 +6637,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gXY = (double) gd.getNextNumber();
 			gZ = (double) gd.getNextNumber();
 			refDistance = (double) gd.getNextNumber();
+			smoothSkeleton = gd.getNextBoolean();
 			
 			// Time-lapse
 			timelapseTrackingSelection = gd.getNextChoice();
@@ -6680,6 +6808,13 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					+ single + "), so it is a binary mask: every intensity column measured in the"
 					+ " reconstruction channel will report that constant and means nothing."
 					+ where, ProgressReporter.NOTIFICATION);
+			if(labelModeCilia){
+				// one value = one label for all cilia: touching cilia merge, and linking by label ID joins every cilium
+				progress.notifyMessage("Label mode is on for the cilia, but channel " + cReconstruction + " holds a single value:"
+						+ " all its cilia carry one label, so touching cilia merge into one object, and '" + timelapseTrackingOptions[2]
+						+ "' links every cilium of every frame into one. Turn label mode off for a binary mask (macro:"
+						+ " label-mode-cilia)." + where, ProgressReporter.NOTIFICATION);
+			}
 		}
 		
 		/*
@@ -6875,8 +7010,9 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	 * If the user selected an output IMAGE instead of a settings file, load CiliaQ's settings file of that image when
 	 * it exists: "X_CQP.tif" (CiliaQ Preparator's output) -> "X_CQP_CQ.txt"; a CiliaQ output "X_CQ_<part>.tif" (also
 	 * with a date) -> the "X_CQ.txt" (or "X_CQ_<date>.txt") it belongs to, cutting "_<part>" from the end of the file
-	 * name. "X_CQP.txt" is the Preparator's settings file, not CiliaQ's, so it is never loaded. Otherwise the file is
-	 * returned unchanged.
+	 * name. "X_CQP.txt" is the Preparator's settings file, not CiliaQ's, so it is never loaded. A cilium image of a run,
+	 * "X_CQ/CQ_C<n>.tif" -> its kinetics file "CQ_C<n>.txt" (time-lapses), else "X_CQ.txt" one folder up. Otherwise the
+	 * file is returned unchanged.
 	 *
 	 * New in V0.2.2
 	 */
@@ -6889,6 +7025,20 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			return chosen;
 		}
 		String stem = fileName.substring(0, fileName.lastIndexOf("."));
+		if(stem.matches("CQ_C\\d+")){
+			// a cilium image of a run (<name>_CQ/CQ_C<n>.tif): its kinetics file next to it (time-lapse), else the settings
+			// file of the run, named as its folder, one folder up (<name>_CQ.txt)
+			File folder = chosen.getAbsoluteFile().getParentFile();
+			File [] candidates = {new File(folder, stem + ".txt"),
+					folder.getParentFile() == null ? null : new File(folder.getParentFile(), folder.getName() + ".txt")};
+			for(File txt : candidates){
+				if(txt != null && txt.canRead()){
+					IJ.log(PLUGINNAME + ": you selected an image (" + chosen.getName()
+						+ "); loading CiliaQ's settings file of it instead (" + txt.getName() + ").");
+					return txt;
+				}
+			}
+		}
 		if(stem.endsWith("_CQP"))	stem = stem + "_CQ";	// the Preparator's output: CiliaQ's settings file of it
 		int cq = stem.lastIndexOf("_CQ");
 		if(cq < 0 || stem.endsWith("_CQP")) {
@@ -7266,6 +7416,15 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 							IJ.log("Gauss XY sigma = " + gXY);
 							
 							line = br.readLine();
+							if(line.contains("	Skeleton smoothing over the reference distance	")){
+								smoothSkeleton = line.substring(line.lastIndexOf("	")+1).contains("true");
+								line = line.substring(0,line.lastIndexOf("	"));
+								line = line.substring(0,line.lastIndexOf("	"));
+							}else{
+								smoothSkeleton = false;	// files before v0.2.2: the path was not smoothed
+							}
+							IJ.log("Skeleton smoothing = " + smoothSkeleton);
+							
 							if(!line.contains("Skeleton analysis - Gauss Z sigma")){
 								IJ.error("Reading problem - code rp12"); break reading;
 							}
@@ -7375,9 +7534,10 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				//.setInsets(top, left, bottom)
 				gd.setInsets(0,0,0);	gd.addMessage("ATTENTION", SubHeadingFont);
 				gd.setInsets(0,0,0);	gd.addMessage("You loaded settings from a file created with a CiliaQ version before v0.2.2."
-						+ "\nFrom v0.2.2 on, a new analysis parameter needs to be defined. Define it here."
-						+ "\nNote: the parameters are just relevant for time-lapse tracking and set to the"
-						+ "\ndefault from before v0.2.2 (pixel-wise connection)."
+						+ "\nFrom v0.2.2 on, new analysis parameters need to be defined. Define them here."
+						+ "\nNote: the connection parameters are just relevant for time-lapse tracking and set to the"
+						+ "\ndefault from before v0.2.2 (pixel-wise connection). The skeleton smoothing is off,"
+						+ "\nso the lengths are those of earlier versions; tick it for the lengths of v0.2.2."
 						+ "\nIf you don't have time-lapse data just leave at default and confirm.", InstructionsFont);
 				gd.setInsets(5,0,0);	gd.addMessage("More information: https://github.com/hansenjn/CiliaQ/releases/tag/v0.2.2", InstructionsFont);
 
@@ -7388,6 +7548,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 						+ "0 = as before v0.2.2.", InstructionsFont);	// New in v0.2.2
 				gd.setInsets(0,0,0);	gd.addNumericField("    -> max tracking distance [calibrated unit]: ", maxTrackingDistance, 2);
 				gd.setInsets(0,0,0);	gd.addNumericField("    -> max frame gap [frames]: ", 0, 0);	// New in v0.2.2: 0 = the connection before v0.2.2
+				gd.setInsets(5,0,0);	gd.addCheckbox("Smooth the skeleton path over the reference distance", smoothSkeleton);
 								
 				gd.showDialog();
 				//show Dialog-----------------------------------------------------------------
@@ -7395,7 +7556,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				//read and process variables--------------------------------------------------				
 				timelapseTrackingSelection = gd.getNextChoice();
 				maxTrackingDistance = (double) gd.getNextNumber();
-				maxFrameGap = acceptedFrameGap(gd.getNextNumber());					
+				maxFrameGap = acceptedFrameGap(gd.getNextNumber());
+				smoothSkeleton = gd.getNextBoolean();
 				//read and process variables--------------------------------------------------
 				
 				if (gd.wasCanceled()) {
@@ -7501,9 +7663,10 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 		
 		// 1) Per-frame cilia particles (T-connection disabled)
 		ArrayList<ArrayList<CellPoint>> flat = getCiliaObjectsTimelapse(imp, channelReconstruction, increaseRangeCilia, false);
-		if(flat.size() == 0){
-			return new ArrayList<TimelapseCilium>(0);
+		if(reconstructionNotSegmented){
+			return new ArrayList<TimelapseCilium>(0);	// skipped by the caller, as for the classic connection
 		}
+		// without cilia, the basal bodies are tracked all the same (as basal-body-only objects)
 		
 		// compute intensity thresholds from the flat per-frame particles (numerically identical
 		// to classic mode since it's the same voxels). Fills the passed-in array in place.
@@ -7530,7 +7693,7 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				progress.updateBarText("Detecting cilia per frame (t " + (t+1) + "/" + imp.getNFrames() + ")");
 				perFrameCilia.get(t).add(new Cilium(perFrameParticles.get(t).get(i), imp,
 						measureC2local, channelC2, measureC3local, channelC3, measureBasalLocal, basalStainC,
-						channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, joinGap));
+						channelReconstruction, gXY, gZ, intensityThresholds, progress, skeletonize, joinGap, skeletonSmoothing()));
 			}
 		}
 		perFrameParticles.clear();
@@ -7762,9 +7925,9 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 					addStr += "	";
 					if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3[p]);	//Intensity B
 					addStr += "	";
-					if(measureC2local) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
+					if(measureC2local && !labelModeCilia) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
 					addStr += "	";
-					if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
+					if(measureC3local && !labelModeCilia) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
 					tp.append(addStr);
 				}
 			}
@@ -7866,9 +8029,9 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 						addStr += "	";
 						if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3[p]);	//Intensity B
 						addStr += "	";
-						if(measureC2local) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
+						if(measureC2local && !labelModeCilia) addStr += fmt6(cilia.get(cil).profileC2norm[p]);	//Intensity A Norm
 						addStr += "	";
-						if(measureC3local) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
+						if(measureC3local && !labelModeCilia) addStr += fmt6(cilia.get(cil).profileC3norm[p]);	//Intensity B Norm
 						tp.append(addStr);
 						
 					}

@@ -25,7 +25,7 @@ public interface ProgressReporter {
 
 	/**
 	 * The ERROR and NOTIFICATION messages of one task (1 = the first image), oldest first, each as
-	 * "ERROR<tab>message" or "WARNING<tab>message", for that image's log file (<name>_CQ_log.txt).
+	 * "ERROR<tab>message" or "NOTE<tab>message", for that image's log file (<name>_CQ_log.txt).
 	 * Each implementation stores next to every message the task during which it came. LOG messages
 	 * are left out. As in CiliaQ Preparator.
 	 */

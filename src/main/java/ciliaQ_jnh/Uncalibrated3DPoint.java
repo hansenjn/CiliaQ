@@ -25,9 +25,8 @@ package ciliaQ_jnh;
 class Uncalibrated3DPoint{
 	double x = Double.NaN, y = Double.NaN, z = Double.NaN;
 	
-	
-	/** New in v0.2.2: for a basal body, its track: the basal bodies of a time-lapse with the same value are one basal
-	 * body over time (CiliaQMain.getBBObjectsTimelapse). */
+	/** New in v0.2.2: for a basal body, its track: the basal bodies of a time-lapse with the same track number are one
+	 * basal body over time, linked across frames by overlap (CiliaQMain.getBBObjectsTimelapse). */
 	int track = -1;
 
 	public Uncalibrated3DPoint(double px, double py, double pz){

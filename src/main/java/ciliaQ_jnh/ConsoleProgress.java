@@ -18,7 +18,7 @@ public class ConsoleProgress implements ProgressReporter {
 	private int task = 1;
 	private String lastText = "";
 	
-	// "ERROR/WARNING<tab>message"
+	// "ERROR/NOTE<tab>message"
 	private final java.util.ArrayList<String> notes = new java.util.ArrayList<String>();
 	
 	// the task of each note
@@ -84,7 +84,7 @@ public class ConsoleProgress implements ProgressReporter {
 			IJ.log(message);
 		}
 		if (type != LOG) {	// kept for the image's log file, see getNotes
-			notes.add((type == ERROR ? "ERROR" : "WARNING") + "	" + message);
+			notes.add((type == ERROR ? "ERROR" : "NOTE") + "	" + message);
 			noteTasks.add(task);
 		}
 	}
