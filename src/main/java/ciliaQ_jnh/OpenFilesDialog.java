@@ -36,7 +36,8 @@ import ij.gui.GenericDialog;
 @SuppressWarnings("serial") // JFrame is Serializable, but this dialog is never saved or sent, so no serialVersionUID is needed
 public class OpenFilesDialog extends javax.swing.JFrame implements ActionListener {
 	LinkedList<File> filesToOpen = new LinkedList<File>();
-	boolean done = false, dirsaved = false;
+	volatile boolean done = false;	// v0.2.2: volatile, read by the plugin's thread while the window sets it
+	boolean dirsaved = false;
 	File saved;// = new File(getClass().getResource(".").getFile());
 	JMenuBar jMenuBar1;
 	JMenu jMenu3, jMenu5;
@@ -136,7 +137,7 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 				java.awt.FileDialog fd = new java.awt.FileDialog(this, "Select files to add to list.");
 				fd.setDirectory(System.getProperty("user.dir", "."));
 				if (dirsaved) {
-					fd.setDirectory(saved.getPath());
+					fd.setDirectory(saved.getParent());
 				}
 				fd.setMultipleMode(true);
 				fd.setMode(FileDialog.LOAD);
@@ -157,8 +158,7 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 				}
 				chooser.setMultiSelectionEnabled(true);
 				Component frame = null;
-				chooser.showOpenDialog(frame);
-				File[] files = chooser.getSelectedFiles();
+				File[] files = chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION ? chooser.getSelectedFiles() : new File[0];
 				for (int i = 0; i < files.length; i++) {
 					filesToOpen.add(files[i]);
 					saved = files[i];
@@ -239,6 +239,18 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 		if (!negDirInputAsRegex) {
 			negDirPattern = transformStringToRegex(negDirPattern);
 		}
+		if (posFilePattern.length() == 0) {
+			posFilePattern = ".*";	// no pattern = every file (was: none)
+		}
+		try {
+			// v0.2.2: a regex that does not compile is reported (it was thrown on the Swing thread)
+			java.util.regex.Pattern.compile(posFilePattern);
+			java.util.regex.Pattern.compile(negFilePattern);
+			java.util.regex.Pattern.compile(negDirPattern);
+		} catch (java.util.regex.PatternSyntaxException pe) {
+			ij.IJ.error("Pattern matching", "Not a valid pattern:\n" + pe.getPattern() + "\n" + pe.getDescription());
+			return;
+		}
 
 		File[] fid; // Files in Dir
 		while (!q.isEmpty()) {
@@ -247,9 +259,13 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 				// v0.2.2: a folder that cannot be read (no access) is skipped; it gave a crash
 				continue;
 			}
-			for (File f : fid) { // loop through files in dir
-				if (f.isDirectory() && !f.getName().matches(negDirPattern)) {
-					q.push(f); // add to queue if f is a dir and negDirPattern can't be matched
+			for (File f : fid) {
+				// loop through files in dir
+				if (f.isDirectory()) {
+					// add to queue if negDirPattern can't be matched; an excluded folder is skipped
+					if (!f.getName().matches(negDirPattern)) {
+						q.push(f);
+					}
 				} else if (f.getName().matches(posFilePattern) && !f.getName().matches(negFilePattern)) {
 					// add to file list if posPattern matches and negative Pattern doesn't
 					filesToOpen.add(f);
@@ -259,13 +275,25 @@ public class OpenFilesDialog extends javax.swing.JFrame implements ActionListene
 		return;
 	}
 
+	/**
+	 * A plain pattern as a regex: every character literal except "*", which stands for any text.
+	 * v0.2.2: before, only "." was escaped, so "*.tif" or "img(" gave a crash and "img(1)" found nothing.
+	 * */
 	static String transformStringToRegex(String pattern) {
-		String s = "";
-		if (pattern.length() != 0) {
-			// v0.2.2: every character literal (only "." was before; "(", "[", "+" gave a crash)
-			s = ".*" + java.util.regex.Pattern.quote(pattern) + ".*";			
+		if (pattern.length() == 0) {
+			return "";
 		}
-		return s;
+		StringBuilder s = new StringBuilder(".*");
+		String[] parts = pattern.split("\\*", -1);
+		for (int i = 0; i < parts.length; i++) {
+			if (i > 0) {
+				s.append(".*");
+			}
+			if (parts[i].length() > 0) {
+				s.append(java.util.regex.Pattern.quote(parts[i]));
+			}
+		}
+		return s.append(".*").toString();
 	}
 
 	public void updateDisplay() {

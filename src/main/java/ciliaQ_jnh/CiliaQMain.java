@@ -105,8 +105,8 @@ public class CiliaQMain implements PlugIn, Measurements {
 		+	" - Loading settings from a kinetics file (CQ_C<n>.txt) failed for runs without skeleton analysis\n"
 		+	" - A channel number below 1 counts as missing (was: an exception, or channel 1 analyzed)\n"
 		+	" - A canceled or failed CiliaQ dialog left the macro recorder off for the rest of the session\n"
+		+	" - Multi-file manager: '*' matches any text, excluded folders are skipped, Cancel adds no files\n"
 		+	" - Macro recorder: the calibration unit was cut at its first space, sizes rounded to six decimals";
-
 
 	/**	True if the dialog of this version has not been silenced: the pref holds another version, or none. */
 	static boolean whatsNewDue(String seenVersion){
