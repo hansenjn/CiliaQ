@@ -1259,13 +1259,21 @@ class Cilium{
 
 		for(int i = 0; i < list.size(); i++){
 			/*
-			 * *Remove modification by upscaling*
-			 * ImageJ's bilinear upscaling in x and y samples the source at x/3 - 0.25, 
-			 * so a voxel's center lies a quarter pixel further in the upscaled image
+			 * Remove modification by upscaling
+			 * 
+			 * ImageJ's bilinear upscaling samples the source at x/3 - 0.25, so a voxel's center lies a quarter pixel
+			 * further in the upscaled image. In z too (Resizer.zScale resizes the xz planes the same way), unless the
+			 * object lies in one plane: then the particle image is not upscaled in z. The z shift is removed only with
+			 * a Gauss z sigma above 0: without the z blur the skeleton of the binary slab lies, on average, nearer the
+			 * true z without the correction (measured on synthetic cilia images with 9 different voxel sizes).
 			 */
 			list.get(i).x = list.get(i).x / 3.0 - 0.25;
 			list.get(i).y = list.get(i).y / 3.0 - 0.25;
-			list.get(i).z /= 3.0;			
+			if(zMax - zMin != 0 && gZ > 0.0){
+				list.get(i).z = list.get(i).z / 3.0 - 0.25;
+			}else{
+				list.get(i).z /= 3.0;
+			}
 			
 			//Correct coordinates (remove extra added space in particle image)
 			list.get(i).x += (xMin - 2 - (int) Math.round(gXY*2.5));

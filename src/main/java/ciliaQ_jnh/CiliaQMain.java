@@ -4,7 +4,7 @@ package ciliaQ_jnh;
  * 
  * Copyright (C) 2017-2023 Jan Niklas Hansen
  * First version: June 30, 2017  
- * This Version: December 5, 2026
+ * This Version: December 11, 2026
  * 
  * Parts of the code were inherited from MotiQ
  * (https://github.com/hansenjn/MotiQ).
@@ -56,58 +56,56 @@ public class CiliaQMain implements PlugIn, Measurements {
 	static final String WHATS_NEW_PREF = "ciliaQ.whatsNewSeen";
 	static final String RELEASE_URL = "https://github.com/hansenjn/CiliaQ/releases/tag/v" + PLUGINVERSION;
 	static final String WHATS_NEW_TEXT =
-				"DETECTION:\n"
-			+	" - Handle label images (intensity = cilium/basal body ID)\n"
-			+	" - Join the pieces of a cilium closer than a gap (0 = off); the skeleton is bridged across gaps\n"
-			+	"TIME-LAPSE:\n"
-			+	" - Link cilia across time by linear assignment or by label ID, besides classic overlap\n"
-			+	" - Max frame gap: a cilium missing in some frames stays one object (0 = as before)\n"
-			+	" - Basal body linking and tracking in time-lapse images\n"
-			+	"MACROS AND HEADLESS:\n"
-			+	" - Improved reporting from macro and headless running mode\n"
-			+	" - Improved safety: missing macro keys are named and defaults are used\n"
-			+	"OUTPUT:\n"
-			+	" - The notifications of each image in <name>_CQ_log.txt\n"
-			+	" - Empty cells instead of NaN or Infinity\n"
-			+	" - Time-lapse averages over frames with a value and reports frame counts for cilium, skeleton, BB\n"
-			+	" - Skeleton path smoothed over the reference distance (option, on): zigzagging between planes\n"
-			+ 	"   and tilted cilia were often measured too long.\n"
-			+	"FIXED:\n"
-			+	" - Time-lapse 3D overview is saved as TIFF\n"
-			+	" - Basal bodies: z position with voxel depth, minimum size applied, columns shown in every mode\n"
-			+	" - Kinetics output: hang and crash with objects that are basal bodies only\n"
-			+	" - Uncalibrated images: skeleton lengths 3x too long, first point misplaced (GitHub issue #15)\n"
-			+	" - 'of total #' in _CQ.txt also without segmented basal bodies\n"
-			+	" - '# excluded' no longer includes cilia removed by the basal-body filter (own count)\n"
-			+	" - Time-lapse: 'Minimum size (A/B)' was applied to the first frame only\n"
-			+	" - Basal-body columns without skeleton results; 3D overviews of 32-bit images; crashes\n"
-			+	" - Intensity thresholds too low (0 if half the voxels are 0): 'compared to BG' values change\n"
-			+	" - Basal body intensities: the first or last plane was read again for each plane outside the image\n"
-			+	"   (2D images with an unsegmented basal-body channel: the base end of a cilium can change)\n"
-			+	" - Skeleton results with segmented basal bodies: no skeleton values under empty column headers\n"
-			+	" - Point files (_CQl.txt) of long skeletons took hours to compute; now fast, with the same values\n"
-			+	" - Branched skeletons: the point list could zigzag through junctions (bending index, center-line\n"
-			+	"   intensities, point files and the skeleton image affected in noisy images)\n"
-			+	" - Basal bodies: matched by the nearer end of the cilium's skeleton, as the dialog said\n"
-			+	"   (was: its nearest point)\n"
-			+	" - Basal-body intensities of a channel A or B that is not measured: empty cells (were 0)\n"
-			+	" - Loading settings from a kinetics file (CQ_C<n>.txt) failed for runs without skeleton analysis\n"
-			+	" - A channel number below 1 counts as a missing channel (was: an exception, or channel 1 analyzed)\n"
-			+	" - A canceled or failed CiliaQ dialog left the macro recorder off for the rest of the session\n"
-			+	" - Basal-body intensity shells: 1 and 2 micron also in images calibrated in nm or other units\n"
-			+	" - Maximum span: measured now (was empty, or invalid negative values in time-lapse averages)\n"
-			+	" - Loading a corrupted settings file stopped with a Java exception; now a clear error\n"
-			+	" - Without skeleton analysis, basal bodies are matched to a cilium's nearest voxel (was: center)\n"
-			+	" - An image without cilia gets its results file, with its settings and basal bodies (was: none)\n"
-			+	" - Skeleton points lay up to 1/3 px off in x and y (point files, center-line intensities, BB links)\n"
-			+	" - re-calibrate with a size of 0 or below: volumes of 0 and no lengths (now 1 is used, with a note)\n"
-			+	" - Macro recorder: the calibration unit was cut at its first space, sizes rounded to six decimals\n"
-			+ "\n"
-			+ "Do not pool with v0.2.1 or older: intensity thresholds, 'compared to BG', basal body intensities,\n"
-			+ "lengths, bending index and center-line intensities (skeleton smoothing, can be switched off); with\n"
-			+ "segmented basal bodies also lengths with smoothing off, orientation and BB columns. In 2D images\n"
-			+ "with an unsegmented basal-body channel, also orientation and profile order can differ.\n"
-			+ "As before: do not mix skeleton results (e.g. length) with versions before v0.1.7.";
+			"RESULTS THAT CHANGE - do not pool with v0.2.1 or older:\n"
+		+	" - Intensity thresholds, 'compared to BG' and basal-body intensities\n"
+		+	" - Lengths, bending index and center-line intensities (skeleton smoothing, can be switched off)\n"
+		+	" - With segmented basal bodies: lengths (also with smoothing off), orientation, basal-body columns\n"
+		+	" - 2D images, unsegmented basal-body channel: also orientation and which end profiles start from\n"
+		+	" - As before: skeleton results of versions before v0.1.7 are not comparable\n"
+		+	"\n"
+		+	"NEW:\n"
+		+	" - Label images as input (each cilium or basal body has its own pixel value)\n"
+		+	" - Join the pieces of a cilium closer than a gap (0 = off); the skeleton is bridged across it\n"
+		+	" - Skeleton path smoothed over the reference distance (option, on): tilted cilia were too long\n"
+		+	" - Time-lapse: link cilia by best overall match (linear assignment) or label ID, besides overlap\n"
+		+	" - Time-lapse: max frame gap, so a cilium missing in some frames stays one object (0 = as before)\n"
+		+	" - Time-lapse: basal bodies (BB) linked to cilia and tracked over time\n"
+		+	" - Time-lapse averages over frames with a value only, with frame counts (cilium, skeleton, BB)\n"
+		+	" - Each image's notes and errors are saved in <name>_CQ_log.txt\n"
+		+	" - Maximum span is now implemented as an output parameter\n"
+		+	"\n"
+		+	"IMPROVED:\n"
+		+	" - Macros and runs without a screen (headless): better progress and error reporting\n"
+		+	" - Macros: a setting missing from the macro is named, and its default is used\n"
+		+	" - An image without cilia gets its results file, with its settings and basal bodies (was: none)\n"
+		+	" - Results files: empty cells where no value can be computed (were 'NaN' or 'Infinity')\n"
+		+	" - Point files (_CQl.txt) of long skeletons are fast (took hours), with the same values\n"
+		+	" - A damaged settings file gives a clear error message (was: a crash with a Java error)\n"
+		+	" - Gauss sigmas and distances below 0 stop the run with a clear error (were accepted)\n"
+		+	"\n"
+		+	"FIXED:\n"
+		+	" - Intensity thresholds too low (0 if half the voxels are 0): 'compared to BG' values change\n"
+		+	" - Uncalibrated images: skeleton length 3x too long, first point misplaced (GitHub issue #15)\n"
+		+	" - Skeleton points shifted up to 1/3 pixel (z: 1/4 plane if Gauss z > 0): point files, BB matching\n"
+		+	" - Branched skeletons: the point list could zigzag through junctions (bending index, center-line\n"
+		+	"   intensities, point files and the skeleton image affected in noisy images)\n"
+		+	" - Time-lapse: 'Minimum size (A/B)' was applied to the first frame only\n"
+		+	" - re-calibrate with a size of 0 or below gave volumes of 0 and no lengths (now 1, with a note)\n"
+		+	" - Basal bodies: z position, minimum size, columns in every mode and without skeleton results\n"
+		+	" - Basal bodies matched to the nearer skeleton end (was: nearest point); without a skeleton,\n"
+		+	"   to the cilium's nearest voxel (was: its center)\n"
+		+	" - Basal-body intensities near the top or bottom of a stack counted edge planes several times\n"
+		+	"   (2D images with an unsegmented basal-body channel: the base end of a cilium can change)\n"
+		+	" - Basal-body intensities of a channel A or B that is not measured: empty cells (were 0)\n"
+		+	" - Basal-body intensity shells of 1 and 2 micron also in images calibrated in nm or other units\n"
+		+	" - Skeleton results with segmented basal bodies: no skeleton values under empty column headers\n"
+		+	" - 'of total #' in _CQ.txt also without segmented basal bodies\n"
+		+	" - '# excluded' no longer counts cilia removed by the basal-body filter (own count)\n"
+		+	" - Time-lapse 3D overview saved as TIFF; 3D overviews of 32-bit images; several crashes\n"
+		+	" - Loading settings from a kinetics file (CQ_C<n>.txt) failed for runs without skeleton analysis\n"
+		+	" - A channel number below 1 counts as missing (was: an exception, or channel 1 analyzed)\n"
+		+	" - A canceled or failed CiliaQ dialog left the macro recorder off for the rest of the session\n"
+		+	" - Macro recorder: the calibration unit was cut at its first space, sizes rounded to six decimals";
 
 
 	/**	True if the dialog of this version has not been silenced: the pref holds another version, or none. */
@@ -123,7 +121,7 @@ public class CiliaQMain implements PlugIn, Measurements {
 		if(!whatsNewDue(Prefs.get(WHATS_NEW_PREF, null)))	return;
 		GenericDialog gd = new GenericDialog(PLUGINNAME + " v" + PLUGINVERSION + " - What's new");
 		gd.setInsets(0,0,0);	gd.addMessage("What's new in " + PLUGINNAME + " v" + PLUGINVERSION, HeadingFont);
-		gd.setInsets(5,0,0);	gd.addTextAreas(WHATS_NEW_TEXT, null, 25, 100);
+		gd.setInsets(5,0,0);	gd.addTextAreas(WHATS_NEW_TEXT + "SCROLLBARS_BOTH", null, 22, 80);	// both scroll bars (GenericDialog strips the word)
 		gd.getTextArea1().setEditable(false);
 		gd.setInsets(5,0,0);	gd.addMessage("All detailed changes: release notes button below.", InstructionsFont);
 		gd.setInsets(5,0,0);	gd.addCheckbox("Do not show this again until the next update", false);
@@ -223,6 +221,7 @@ public class CiliaQMain implements PlugIn, Measurements {
 	/**	New in v0.2.2: set when a max frame gap was given that is not a whole number of 0 or more (acceptedFrameGap);
 	 *	shown at the start of each time-lapse analysis. */
 	String frameGapNote = null;
+	String recalibrateNote = null;	// re-calibrate with a size that is not a positive number: said for every image
 	
 	/**	New in v0.2.2: the macro keys that were missing (or empty) and got their default, key -> default, in reading
 	 *	order (readSettingsFromMacroString; named for each image, see the task loop in run()). */
@@ -295,6 +294,9 @@ public void run(String arg) {
 	if (IJ.macroRunning() && Macro.getOptions() != null && Macro.getOptions().length() > 0) {
 		readSettingsFromMacroString(Macro.getOptions(), false);
 		showDialog = false;
+		if(!numbersValid()) {
+			return;	// the error also stops the macro
+		}
 	}
 
 	record = false;
@@ -393,6 +395,9 @@ public void run(String arg) {
 			}else if(!importSettings()) {
 				IJ.error("Preferences were not completely loaded ...");
 				return;
+			}
+			if(!numbersValid()) {
+				return;	// before dialogsDone: nothing is recorded yet
 			}
 			dialogsDone = true;
 		}finally{
@@ -636,11 +641,14 @@ public void run(String arg) {
 			if (recalibrate) {
 				if(!(calibration > 0) || Double.isInfinite(calibration) || !(voxelDepth > 0) || Double.isInfinite(voxelDepth)){
 					// as for a voxel depth in the metadata: 0, a negative value or not a number would give volumes of 0 and no lengths
-					progress.notifyMessage("Task " + (task + 1) + "/" + tasks + ": re-calibrate was defined to set the pixel size to " + calibration
+					recalibrateNote = "re-calibrate was defined to set the pixel size to " + calibration
 							+ " and the voxel depth to " + voxelDepth + " - used 1 " + calibrationDimension + " instead, for each that is not a"
-							+ " positive number.", ProgressReporter.NOTIFICATION);
+							+ " positive number.";
 					if(!(calibration > 0) || Double.isInfinite(calibration))	calibration = 1.0;
 					if(!(voxelDepth > 0) || Double.isInfinite(voxelDepth))	voxelDepth = 1.0;
+				}
+				if(recalibrateNote != null) {	// every image: the replaced sizes no longer show it
+					progress.notifyMessage("Task " + (task + 1) + "/" + tasks + ": " + recalibrateNote, ProgressReporter.NOTIFICATION);
 				}
 				pixelWidth = calibration;
 				imp.getCalibration().pixelWidth = pixelWidth;
@@ -1177,7 +1185,9 @@ private void addSettingsBlockToPanel(OutputTextFile tp, Date currentDate, Date s
 	tp.append("	Determined intensity thresholds:");
 	if(measureC2local){tp.append("		A	" + dformat6.format(intensityThresholds[channelC2-1]));}else{tp.append("");}
 	if(measureC3local){tp.append("		B	" + dformat6.format(intensityThresholds[channelC3-1]));}else{tp.append("");}
-	if(measureBasalLocal){tp.append("		basal stain	" + dformat6.format(intensityThresholds[basalStainC-1]));}else{tp.append("");}
+	if(measureBasalLocal && !segmentedBB){tp.append("		basal stain	" + dformat6.format(intensityThresholds[basalStainC-1]));}
+	else if(measureBasalLocal){tp.append("		basal stain	");}	// segmented: no threshold; the line stays (the import skips it by position)
+	else{tp.append("");}
 	tp.append("	Time-lapse cilia connection	" + timelapseTrackingSelection
 			+ "	max tracking distance [" + calibrationDimension + "]	" + dformat6.format(maxTrackingDistance)
 			+ "	max frame gap [frames]	" + dformat0.format(maxFrameGap)); //NEW from v0.2.2 on.
@@ -2125,7 +2135,8 @@ private int linkFramesByOverlap(ArrayList<ArrayList<CellPoint>> particles, Array
  *		- pieces of one label in the same frame are pooled into its cilium too (labelSplitNotes
  *		  notifies when they lie beyond the join gap, since their skeleton is then not bridged);
  *		- two different cilia with the same label value are merged, however far apart. Labels numbered per frame, as
- *		  CiliaQ Preparator writes them (every frame starts at 1), therefore need classic or linear assignment.
+ *		  CiliaQ Preparator writes them (every frame starts at 1), therefore need linear assignment: the classic
+ *		  connection links by overlap, so touching cilia of different labels can merge.
  *
  *	Called in label mode only (getCiliaObjectsTimelapse); without it the labels hold no IDs, and the frames are linked
  *	by overlap instead.
@@ -2533,10 +2544,58 @@ private double skeletonSmoothing(){
 }
 
 /**
- *	New in v0.2.2: the join gap must be a finite number of 0 or more; anything else (NaN, infinite, negative) switches
- *	joining off, with a log line naming the source and the value. Since a typo in a macro then does not stop a batch
- *	run, the other images are still analysed; the settings line in _CQ.txt shows join gap 0, so the run stays
- *	traceable (tested: join-gap=NaN and join-gap=-3 in a macro: off, with the log line).
+ *	The numbers of the settings that must be 0 or more are checked before any image is opened.
+ *	This includes the Gauss sigmas XY and Z and the reference distance (skeleton analysis),
+ *	the maximum tracking distance (linear assignment) and the maximum distance
+ *	from a basal body to the cilium's skeleton end (segmented basal bodies).
+ *
+ *	Any other value (negative, NaN as from an empty field, or infinite) gives a clear error
+ *	and stops the run, also a running macro (IJ.error aborts it), as an invalid macro choice does (macroChoice).
+ *
+ *	New in v0.2.2
+ *
+ *	@return	true if every number the run uses is valid
+ */
+private boolean numbersValid(){
+	String invalid = "";
+	if(skeletonize){
+		invalid += notZeroOrMore("Gauss sigma XY (macro: gauss-xy)", gXY);
+		invalid += notZeroOrMore("Gauss sigma Z (macro: gauss-z)", gZ);
+		invalid += notZeroOrMore("Reference distance (macro: distance-curvature)", refDistance);
+	}
+	if(timelapseTrackingSelection.equals(timelapseTrackingOptions[1])){
+		invalid += notZeroOrMore("Max tracking distance (macro: max-tracking-distance)", maxTrackingDistance);
+	}
+	if(segmentedBB){
+		invalid += notZeroOrMore("Max BB-center-to-cilium-skeleton-end distance (macro: max-bb-to-cilium-distance)",
+				maxDistanceBBCiliumEnd);
+	}
+	if(invalid.isEmpty()) {
+		return true;
+	}
+	IJ.error(PLUGINNAME + ": these settings must be numbers of 0 or more, so the run is stopped:\n" + invalid);
+	return false;
+}
+
+/** 
+ *	"name: value" and a line break if the value is not a number of 0 or more, else "".
+ *	NaN (an empty dialog field) is named as "empty or not a number"
+ *  
+ *  New in v0.2.2
+ *  */
+private static String notZeroOrMore(String name, double value){
+	if(value >= 0.0 && !Double.isInfinite(value)) {
+		return "";
+	}
+	return name + ": " + (Double.isNaN(value) ? "empty or not a number" : String.valueOf(value)) + "\n";
+}
+
+
+/**
+ *	The join gap must be a finite number of 0 or more; anything else (NaN, infinite, negative) switches
+ *	joining off by switching to 0, with a log line naming the source and the value.
+ *
+ *	New in v0.2.2
  *
  *	@param gap		the value as read
  *	@param source	where it came from, for the log line: "dialog", "macro" or "settings file"
@@ -2551,10 +2610,13 @@ private double checkedJoinGap(double gap, String source){
 }
 
 /**
- *	New in v0.2.2: the join gap from its cell in a settings file. A decimal comma is read as a point, so a file written
- *	on a system with a decimal comma still loads (e.g. "1,5" = 1.5). A cell that is not a valid gap switches joining
- *	off, with a log line, instead of stopping the import (tested: "20.000000" and "1,5" read; empty, "abc" and "NaN":
- *	off, with the log line).
+ *	The join gap from its cell in a settings file. A decimal comma is read as a point, so a file written
+ *	on a system with a decimal comma still loads (e.g. "1,5" = 1.5).
+ *
+ *	A cell that is not a valid gap switches joining off, with a log line, instead of stopping the import
+ *	(tested: "20.000000" and "1,5" read; empty, "abc" and "NaN": off, with the log line).
+ *
+ *	New in v0.2.2 
  *
  *	@param cell	the cell as read
  *	@return		the gap, or 0 (off)
@@ -4219,8 +4281,14 @@ private double bbToCiliumDistance(Cilium theCilium, Uncalibrated3DPoint theBB){
 private double [] getIntensityThresholds(ImagePlus imp, ArrayList<ArrayList<CellPoint>> ciliaParticles){
 	double intensityThresholds [] = new double[imp.getNChannels()]; //for each channel individual
 	Arrays.fill(intensityThresholds, -1.0);
-	if(!(measureC2 || measureC3 || measureBasal)) {
-		return intensityThresholds;	// no channel needs a threshold: no sample buffers (8 bytes per voxel of a channel)
+	if(!(measureC2 || measureC3 || (measureBasal && !segmentedBB))) {
+		/*
+		 * If a channel needs no threshold, we don't need to compute one and can avoid the sample buffer
+		 * (8 bytes per voxel of a channel).
+		 * 
+		 * A segmented basal-body channel also gets no threshold since it holds masks or labels, not intensities
+		 */
+		return intensityThresholds;
 	}
 	long samples = ((long) (imp.getWidth()/5.0) + 1) * ((long) (imp.getHeight()/5.0) + 1) * imp.getNSlices() * imp.getNFrames();
 	if(samples > Integer.MAX_VALUE - 8) {
@@ -4244,7 +4312,7 @@ private double [] getIntensityThresholds(ImagePlus imp, ArrayList<ArrayList<Cell
 		for(int c = 1; c <= imp.getNChannels(); c++){
 			if((measureC2 && c == channelC2)
 					|| (measureC3 && c == channelC3)
-					|| (measureBasal && c == basalStainC)){
+					|| (measureBasal && !segmentedBB && c == basalStainC)){
 				//get image
 				tempImp = getChannel(imp, c);
 				for(int i = 0; i < ciliaParticles.size(); i ++){
@@ -4795,9 +4863,9 @@ private void analyzeCiliaIn3DAndSaveResults(ImagePlus imp, boolean measureC2loca
 		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilia.get(i).orientationVector[2]);}
 		appendTxt += "	"; if(skeletonize && cilia.get(i).ciliumAvailable && cilia.get(i).sklAvailable){appendTxt += fmt6(cilia.get(i).bendingIndex);}
 		
-		appendTxt += "	"; if(measureC2local && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
-		appendTxt += "	"; if(measureC3local && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
-		appendTxt += "	"; if(measureBasalLocal && !segmentedBB && cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
+		appendTxt += "	"; if(measureC2local){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
+		appendTxt += "	"; if(measureC3local){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
+		appendTxt += "	"; if(measureBasalLocal && !segmentedBB){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
 				
 		//profiles
 		if(skeletonize){
@@ -5505,9 +5573,11 @@ private void analyzeCiliaIn4DAndSaveResults(ImagePlus imp, boolean measureC2loca
 	
 	//save 3D images
 	{		
-		progress.updateBarText("Producing Overview Skeleton Image");
-		saveSkeletonOverviewImagesTimelapse(filePrefix + "_SKL", imp, timelapseCilia,
-				name, dir, currentDate, startDate);
+		if(skeletonize){
+			progress.updateBarText("Producing Overview Skeleton Image");
+			saveSkeletonOverviewImagesTimelapse(filePrefix + "_SKL", imp, timelapseCilia,
+					name, dir, currentDate, startDate);
+		}
 		if(this.saveOverview3DImages){			
 			progress.updateBarText("Producing Overview 3D Image");		
 			saveImageAs3D(filePrefix + "_RP", reduceToMaskChannel(imp, channelReconstruction), false, true, false);
@@ -5709,9 +5779,9 @@ public void saveIndividualCiliumKinetics(TimelapseCilium cilium, String ciliumID
 		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += dformat6.format(cilium.cilia.get(i).orientationVector[2]);}
 		appendTxt += "	"; if(skeletonize && cilium.cilia.get(i).ciliumAvailable && cilium.cilia.get(i).sklAvailable){appendTxt += fmt6(cilium.cilia.get(i).bendingIndex);}
 		
-		appendTxt += "	"; if(measureC2local && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
-		appendTxt += "	"; if(measureC3local && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
-		appendTxt += "	"; if(measureBasalLocal && !segmentedBB && cilium.cilia.get(i).ciliumAvailable){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
+		appendTxt += "	"; if(measureC2local){appendTxt += dformat6.format(intensityThresholds[channelC2-1]);}
+		appendTxt += "	"; if(measureC3local){appendTxt += dformat6.format(intensityThresholds[channelC3-1]);}
+		appendTxt += "	"; if(measureBasalLocal && !segmentedBB){appendTxt += dformat6.format(intensityThresholds[basalStainC-1]);}
 		
 		//profiles
 		if(skeletonize){
@@ -6562,8 +6632,8 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			gd.setInsets(0,0,0);	gd.addNumericField("Minimum cilium size [voxel]: ", minSize, 0);
 			gd.setInsets(0,0,0);	gd.addCheckbox("Increase range for connecting", increaseRangeCilia);
 			gd.setInsets(0,0,0);	gd.addNumericField("Join pieces closer than [calibrated unit] (0 = off): ", joinGap, 2);
-			gd.setInsets(0,0,0);	gd.addMessage("(pieces below the minimum size join only pieces of at least that size)"
-					+ "\n(with labels: only pieces of the same label)", InstructionsFont);
+			gd.setInsets(0,0,0);	gd.addMessage("Pieces below the minimum size join only pieces of at least that size."
+					+ " With labels: only pieces of the same label join.", InstructionsFont);
 			gd.setInsets(0,0,0);	gd.addChoice("Additionally exclude...", excludeOptions, excludeSelection);
 			
 			gd.setInsets(10,0,0);	gd.addMessage("Intensity measurements", SubHeadingFont);
@@ -6588,11 +6658,10 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			
 			gd.setInsets(10,0,0);	gd.addMessage("Time-lapse (leave at default for non-timelapse images)", SubHeadingFont);
 			gd.setInsets(0,0,0);	gd.addChoice("Link cilia across time by", timelapseTrackingOptions, timelapseTrackingSelection);
-			gd.setInsets(0,0,0);	gd.addMessage("Classic: set max frame gap; "
-					+ "By linear assignment: set max tracking distance + max frame gap; "
-					+ "By label ID: max frame gap for BBs only."
-					+ "\nBy label ID needs labels kept across frames (e.g. from a tracking tool), not from CiliaQ Preparator"
-					+ " (numbered anew per frame).", InstructionsFont);
+			gd.setInsets(0,0,0);	gd.addMessage("By label ID needs stable ids across frames (e.g., from a tracking tool). "
+					+ "Labels from CiliaQ Preparator (numbered anew per frame): use linear assignment.", InstructionsFont);
+			gd.setInsets(0,0,0);	gd.addMessage("Classic: set max frame gap | "
+					+ "By linear assignment: set max tracking distance + max frame gap | By label ID: max frame gap for BBs only", InstructionsFont);
 			gd.setInsets(0,0,0);	gd.addNumericField("-> Max tracking distance [calibrated unit]: ", maxTrackingDistance, 2);
 			gd.setInsets(0,0,0);	gd.addNumericField("-> Max frame gap [frames]: ", maxFrameGap, 0);
 			
@@ -6770,8 +6839,9 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 				&& isMarkedLabelChannel(imp, cReconstruction)){
 			progress.notifyMessage("Channel " + cReconstruction + " is a label image of CiliaQ Preparator, which numbers its labels"
 					+ " anew in every frame, but the cilia are linked across time '" + timelapseTrackingOptions[2] + "':"
-					+ " unrelated cilia with the same label number are linked. Use the classic connection or linear assignment"
-					+ " instead if using label images from CiliaQ Preparator (macro: tl-tracking=)." + where, ProgressReporter.NOTIFICATION);
+					+ " unrelated cilia with the same label number are linked. Use linear assignment instead for label images"
+					+ " from CiliaQ Preparator (macro: tl-tracking=[" + timelapseTrackingOptions[1] + "])." + where,
+					ProgressReporter.NOTIFICATION);
 		}
 		if(!chosenIsSegm && segmChannel != -1){
 			progress.notifyMessage("Channel " + cReconstruction + " is not labeled as segmented channel"
@@ -7581,10 +7651,11 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 			return false;		}
 		if(readPrefs && readToEnd) {
 			return true;
-		}else {
-			IJ.error("File did not contain CiliaQ preferences information.");
-			return false;
 		}
+		if(!readPrefs) {	// a settings block that stopped early was named by its "Reading problem" error
+			IJ.error("File did not contain CiliaQ preferences information.");
+		}
+		return false;
 	}
 	
 	/**
@@ -7599,11 +7670,11 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 	}
 	
 	/**
-	 * The distance by which linear assignment links cilium a (the last of a track) to cilium b (a later frame), like with
-	 * like: between the BB centers if both have a BB, else between the cilium centroids if both have a cilium, else between
-	 * their anchors (getAnchor: the BB of one, the centroid of the other). So a BB that is missing in one frame does not move
-	 * the compared point from the base to the middle of the cilium (about half its length), which broke tracks at short
-	 * tracking distances.
+	 * The distance by which linear assignment links cilium A (the last of a track) to cilium B (a later frame),
+	 * like with like: between the BB centers if both have a BB, else between the cilium centroids if both have a cilium,
+	 * else between their anchors (getAnchor: the BB of one, the centroid of the other).
+	 * A basal body missing in one frame does not move the compared point from the base to the middle of the cilium
+	 * (about half its length), which broke tracks at short tracking distances.
 	 */
 	private double getLinkDistance(Cilium a, Cilium b){
 		if(!(a.bbAvailable && b.bbAvailable) && a.ciliumAvailable && b.ciliumAvailable){

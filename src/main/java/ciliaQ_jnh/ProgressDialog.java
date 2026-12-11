@@ -3,8 +3,6 @@ package ciliaQ_jnh;
  * CiliaQ, a plugin for imagej - Version 0.2.2
  * 
  * Copyright (C) 2017-2026 Jan Niklas Hansen
- * First version: June 30, 2017  
- * This Version: August 23, 2016 (implementing ProgressReporter)
  * 
  * Parts of the code were inherited from MotiQ
  * (https://github.com/hansenjn/MotiQ).
@@ -52,8 +50,15 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 			notifications = new LinkedList<>();
 	private LinkedList<Integer> notificationTasks = new LinkedList<>(),
 			notificationTypes = new LinkedList<>();
-
 	
+	/*	
+	 * notesLock guards the three lists above, uiLock lets one thread at a time update the window (forceUIUpdate).
+	 * Why not the window itself (synchronized methods): AWT locks a window too, e.g. in addComponentListener during a
+	 * focus change, while it holds its tree lock. A note posted then under the window's lock would wait for the tree
+	 * lock to update the window, and AWT for the window: Fiji would freeze. AWT never takes either lock.
+	 * */
+	private final Object notesLock = new Object(), uiLock = new Object();
+
 	public boolean notificationsAvailable = false, errorsAvailable = false;
 	int task, tasks;
 	
@@ -66,7 +71,7 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 	
 	// Cache for UI updates to reduce frequency
 	private long lastUIUpdate = 0;
-	private boolean notificationUpdatePending = false;	// For tracking if notifications need updating
+	private volatile boolean notificationUpdatePending = false;	// For tracking if notifications need updating (volatile: see notesLock)
 	private static final long UI_UPDATE_INTERVAL_MS = 1000; // Update UI max every 1000 ms
 
 	private long startTime = 0;
@@ -313,9 +318,7 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 	
 	public void moveTask(int i){
 		if(!dataLeft.isEmpty()) {
-			String completedTask = dataLeft.removeFirst();
-			dataRight.addFirst(completedTask);
-			
+			dataRight.addFirst(dataLeft.removeFirst());			
 			updateLeftList();
 			updateRightList();
 		}
@@ -346,15 +349,18 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 	}
 	
 	// New in v0.2.2 - throttle messages for speed up during heavy logging
-	public synchronized void notifyMessage(String message, int type){	// v0.2.2: synchronized, see getNotes
+	public void notifyMessage(String message, int type){
 		if(type == ProgressReporter.ERROR){
 			errorsAvailable = true;
 		}else if(type == ProgressReporter.NOTIFICATION){
 			notificationsAvailable = true;
 		}
-		notifications.addFirst(message);
-		notificationTasks.addFirst(task);	// New in v0.2.2, enabling logging
-		notificationTypes.addFirst(type);	// New in v0.2.2, enabling logging
+		synchronized(notesLock){
+			// the lists only synchronized: the window is updated outside the lock (see notesLock)
+			notifications.addFirst(message);
+			notificationTasks.addFirst(task);
+			notificationTypes.addFirst(type);
+		}
 		scheduleNotificationUpdate();
 		if(type != ProgressReporter.LOG) {
 			// never throttle errors and notifications
@@ -366,15 +372,17 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 	 * New in v0.2.2: see ProgressReporter.getNotes.
 	 * The lists hold the newest message first, so they are read from the back.
 	 */
-	public synchronized java.util.List<String> getNotes(int task){
+	public java.util.List<String> getNotes(int task){
 		java.util.ArrayList<String> notes = new java.util.ArrayList<String>();
-		java.util.Iterator<String> m = notifications.descendingIterator();
-		java.util.Iterator<Integer> t = notificationTasks.descendingIterator(), y = notificationTypes.descendingIterator();
-		while(m.hasNext()){
-			String message = m.next();
-			int messageTask = t.next(), type = y.next();
-			if(messageTask != task || type == ProgressReporter.LOG)	continue;
-			notes.add((type == ProgressReporter.ERROR ? "ERROR" : "NOTE") + "	" + message);
+		synchronized(notesLock){	// see notesLock
+			java.util.Iterator<String> m = notifications.descendingIterator();
+			java.util.Iterator<Integer> t = notificationTasks.descendingIterator(), y = notificationTypes.descendingIterator();
+			while(m.hasNext()){
+				String message = m.next();
+				int messageTask = t.next(), type = y.next();
+				if(messageTask != task || type == ProgressReporter.LOG)	continue;
+				notes.add((type == ProgressReporter.ERROR ? "ERROR" : "NOTE") + "	" + message);
+			}
 		}
 		return notes;
 	}
@@ -389,8 +397,7 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 		if(taskFraction >= 1.0){
 			taskFraction = 0.9;
 		}
-		int newValue = (int)Math.round(((double)(task-1)/tasks)*100.0+taskFraction*(100/tasks));
-		progressBar.setValue(newValue);
+		progressBar.setValue((int)Math.round(((double)(task-1)/tasks)*100.0+taskFraction*(100.0/tasks)));
 		updateUITimed();
 	}
 	
@@ -399,8 +406,7 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 		if(taskFraction > 1.0){
 			taskFraction = 0.9;
 		}
-		int newValue = (int)Math.round(((double)(task-1)/tasks)*100.0+taskFraction*(100/tasks));
-		progressBar.setValue(newValue);
+		progressBar.setValue((int)Math.round(((double)(task-1)/tasks)*100.0+taskFraction*(100.0/tasks)));
 		updateUITimed();
 	}
 	
@@ -424,8 +430,13 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 	}
 	
 	private void updateNotificationsList() {
-		ListeBottom.setListData(notifications.toArray(new String[0]));
 		notificationUpdatePending = false;
+		String [] all;
+		synchronized(notesLock){
+			// a copy, so that a note of another thread cannot change the list while it is read
+			all = notifications.toArray(new String[0]);
+		}
+		ListeBottom.setListData(all);
 	}
 
 	// Mark that notifications need updating
@@ -436,23 +447,28 @@ public class ProgressDialog extends javax.swing.JFrame implements ActionListener
 
 	// Throttle UI updates to prevent slowdown
 	private void updateUITimed() {
-		long now = System.currentTimeMillis();
-		if (now - lastUIUpdate > UI_UPDATE_INTERVAL_MS) {
+		if (System.currentTimeMillis() - lastUIUpdate > UI_UPDATE_INTERVAL_MS) {
 			forceUIUpdate();
 		}
 	}
 
 	private void forceUIUpdate() {
-		try {
-			// Update notifications list only if there are pending updates
-			if(notificationUpdatePending) {
-				updateNotificationsList();
+		synchronized(uiLock){	// one thread at a time (see notesLock)
+			try {
+				// Update notifications list only if there are pending updates
+				if(notificationUpdatePending) {
+					updateNotificationsList();
+				}
+				updateTimeDisplay();
+				bgPanel.revalidate();
+					// revalidate(), not updateUI(): updateUI() reinstalls the look and feel
+					// from the worker thread while the event thread may paint the panel
+					// (NullPointerException in SynthLookAndFeel.paintRegion)
+				bgPanel.repaint();
+				lastUIUpdate = System.currentTimeMillis();
+			} catch(Exception e) {
+				// Ignore UI update errors
 			}
-			updateTimeDisplay();
-			bgPanel.updateUI();
-			lastUIUpdate = System.currentTimeMillis();
-		} catch(Exception e) {
-			// Ignore UI update errors
 		}
 	}
 }
