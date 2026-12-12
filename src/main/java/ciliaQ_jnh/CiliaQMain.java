@@ -92,6 +92,7 @@ public class CiliaQMain implements PlugIn, Measurements {
 		+	" - Time-lapse: 'Minimum size (A/B)' was applied to the first frame only\n"
 		+	" - re-calibrate with a size of 0 or below gave volumes of 0 and no lengths (now 1, with a note)\n"
 		+	" - Basal bodies: z position, minimum size, columns in every mode and without skeleton results\n"
+		+	" - Skeleton in pieces + basal body: length was center-to-BB distance (now empty, as without BB)\n"
 		+	" - Basal bodies matched to the nearer skeleton end (was: nearest point); without a skeleton,\n"
 		+	"   to the cilium's nearest voxel (was: its center)\n"
 		+	" - Basal-body intensities near the top or bottom of a stack counted edge planes several times\n"

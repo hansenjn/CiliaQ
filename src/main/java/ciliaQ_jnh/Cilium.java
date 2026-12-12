@@ -914,7 +914,7 @@ class Cilium{
 			boolean measureC3, int channel3, 
 			int channelReconstruction,
 			ProgressReporter progress){
-		if(foundSkl !=1 && ciliumAvailable) {
+		if(foundSkl == 0 && ciliumAvailable) {
 			/*
 			 * No skeleton available. Thus, we create one based on the basal body coordinate and the center of the cilium.
 			 */
