@@ -423,7 +423,8 @@ class TimelapseCilium{
 
 			if(cilia.get(cil).ciliumAvailable){
 				// every frame of the cilium, also one whose skeleton falls into several trees: the quality parameter
-				// shows such frames (the other skeleton values come from the frames with one skeleton, below)
+				// found skeletons (average) shows such frames (the other skeleton values come from the frames with
+				// skeleton values, below: one tree, or no tree but a basal body)
 				foundSklAvg += (double)cilia.get(cil).foundSkl;
 				ciliumFrameCounter ++;
 				

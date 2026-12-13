@@ -92,6 +92,7 @@ public class CiliaQMain implements PlugIn, Measurements {
 		+	" - Time-lapse: 'Minimum size (A/B)' was applied to the first frame only\n"
 		+	" - re-calibrate with a size of 0 or below gave volumes of 0 and no lengths (now 1, with a note)\n"
 		+	" - Basal bodies: z position, minimum size, columns in every mode and without skeleton results\n"
+		+	" - Scripts (e.g. Groovy, Python; headless mode) passing an image to CiliaQ stopped: 'no image open in FIJI'\n"
 		+	" - Skeleton in pieces + basal body: length was center-to-BB distance (now empty, as without BB)\n"
 		+	" - Basal bodies matched to the nearer skeleton end (was: nearest point); without a skeleton,\n"
 		+	"   to the cilium's nearest voxel (was: its center)\n"
@@ -472,7 +473,9 @@ public void run(String arg) {
 			}		
 		}else if(selectedTaskVariant.equals(taskVariant[0])){
 			try {
-				if(WindowManager.getIDList()==null){
+				// getCurrentImage, not getIDList: it also returns an image a script passes to IJ.run
+				// (neither shown nor in batch mode)
+				if(WindowManager.getCurrentImage()==null){
 					IJ.error("Plugin canceled - no image open in FIJI!");
 					return;
 				}
@@ -7740,8 +7743,9 @@ private static double [] getColocalizedLengthsOfProfile(double [] intensityProfi
 		}
 		// without cilia, the basal bodies are tracked all the same (as basal-body-only objects)
 		
-		// compute intensity thresholds from the flat per-frame particles (numerically identical
-		// to classic mode since it's the same voxels). Fills the passed-in array in place.
+		// Compute intensity thresholds from the flat per-frame particles. Fills the passed-in array in place.
+		// (They can differ from classic mode: there, an object with one frame below the minimum size is removed
+		// in every frame, so its voxels count as background.)
 		double[] thr = getIntensityThresholds(imp, flat);
 		System.arraycopy(thr, 0, intensityThresholds, 0, thr.length);
 		
