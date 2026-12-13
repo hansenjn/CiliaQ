@@ -5,8 +5,7 @@
 	<parent>
 		<groupId>org.scijava</groupId>
 		<artifactId>pom-scijava</artifactId>
-<!--	<version>17.1.1</version>--> <!-- Version used until V0.2.1-->
-		<version>43.0.0</version> <!-- Updated in V0.2.2-->
+		<version>43.0.0</version>
 		<relativePath />
 	</parent> 
  
@@ -92,7 +91,7 @@
 		<license.projectName>CiliaQ plugin for ImageJ.</license.projectName>
 	</properties>
  	
- 	<!--	New in v0.2.2: net.imagej:ij is hosted on the SciJava repository,
+ 	<!--	net.imagej:ij is hosted on the SciJava repository,
  			which newer pom-scijava versions no longer declare	-->
  	<repositories>
     	<repository>
@@ -131,9 +130,6 @@
 				</configuration>
 			</plugin>
 			
-			<!-- New in v0.2.2 (as in CiliaQ Preparator): turn off the parent's populate-app, which copies the WHOLE dependency
-				 tree into Fiji and upgrades shared libraries such as slf4j. Since only the CiliaQ jar is copied (below), Fiji is
-				 tested as users install it from the update site. -->
 			<plugin>
 				<groupId>org.scijava</groupId>
 				<artifactId>scijava-maven-plugin</artifactId>
@@ -145,7 +141,7 @@
 				</executions>
 			</plugin>
 			
-			<!-- New in v0.2.2: copy the CiliaQ jar into the local Fiji (scijava.app.directory) on every build -->
+			<!-- Copy the CiliaQ jar into the local Fiji (scijava.app.directory) on every build -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-antrun-plugin</artifactId>
