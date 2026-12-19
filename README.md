@@ -35,8 +35,8 @@ Contact: jan.hansen (at) scilifelab.se
 For information on hardware and software requirements and a guide on how to get CiliaQ running on your computer, please follow the [installation instructions in the CiliaQ Wiki](https://github.com/hansenjn/CiliaQ/wiki/Installing-CiliaQ).
 
 ### User Guide / Manual
-Originally, we provided a very detailed Manual for the CiliaQ tools as a PDF [here](https://github.com/hansenjn/CiliaQ/blob/master/Webfiles/CiliaQ_SOP.pdf).
-Since then, we created a [CiliaQ wiki](https://github.com/hansenjn/CiliaQ/wiki/Home/) that is more current and dynamically kept up-to-date, with tutorials, instructions, examples, and Q&As.
+Tutorials, descriptions, and Q&As are available in the [CiliaQ wiki](https://github.com/hansenjn/CiliaQ/wiki/Home/).
+
 Since 2026, you can get help from an AI assistant with the [CiliaQ LLM Kit](https://github.com/hansenjn/CiliaQ-LLM-Kit).
 
 ### How to stay up-to-date?
