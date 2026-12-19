@@ -10,9 +10,10 @@ The ImageJ plugins are published along:
 - **CiliaQ_Editor**: An ImageJ plugin to edit the segmented channel in images output by CiliaQ_Preparator before analysis with CiliaQ.
 - **CiliaQ**: An ImageJ plugin to quantify the ciliary shape, length, and fluorescence in images that were pre-processed with CiliaQ_Preparator (and eventually edited with CiliaQ_Editor).
 
-## Tools for post-hoc analysis of the output data
-- In early CiliaQ years (2017-2020), we created and provided several [R scripts](https://github.com/hansenjn/CiliaQ/tree/master/R%20Scripts) for combining results produced with CiliaQ.
+## Tools for analysis of CiliaQ output data
 - Since 2026, we offer a python-based QC and plotting pipeline called [CiliaQ Explorer](https://github.com/burgdorfd/CiliaQ-Explorer).
+- In early CiliaQ years (2017-2020), we had created and provided several [R scripts](https://github.com/hansenjn/CiliaQ/tree/master/R%20Scripts), which are **DISCONTINUED**
+  by now and likely no longer work without customizing when digesting data from the the latest CiliaQ version (while concepts still apply).
 
 ## How to cite?
 When using any of the CiliaQ plugins, please cite:
